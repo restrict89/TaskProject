@@ -2,7 +2,10 @@ package org.example.domain;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -75,5 +78,24 @@ class DomainModelTest {
         assertEquals("alice@example.com", user.getEmail());
         assertEquals("Task tracker", project.getName());
         assertEquals("Create domain model", task.getTitle());
+    }
+
+    @Test
+    void usersAreEqualWhenTheyHaveSameId() {
+        UUID id = UUID.randomUUID();
+
+        User first = new User(id, "Alice", "alice@example.com");
+        User second = new User(id, "Alice Cooper", "alice.cooper@example.com");
+
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+    }
+
+    @Test
+    void usersAreNotEqualWhenTheyHaveDifferentIds() {
+        User first = new User("Alice", "alice@example.com");
+        User second = new User("Alice", "alice@example.com");
+
+        assertNotEquals(first, second);
     }
 }
