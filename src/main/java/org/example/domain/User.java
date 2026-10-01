@@ -1,12 +1,28 @@
 package org.example.domain;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
 import java.util.Objects;
 import java.util.UUID;
 
+@Entity
+@Table(name = "users")
 public class User {
-    private final UUID id;
-    private final String name;
-    private final String email;
+    @Id
+    private UUID id;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false)
+    private String email;
+
+    protected User() {
+        // Required by Hibernate.
+    }
 
     public User(String name, String email) {
         this(UUID.randomUUID(), name, email);

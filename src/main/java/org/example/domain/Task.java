@@ -1,15 +1,35 @@
 package org.example.domain;
 
+import jakarta.persistence.*;
+
 import java.util.Objects;
 import java.util.UUID;
 
+@Entity
+@Table(name = "tasks")
 public class Task {
-    private final UUID id;
-    private final String title;
-    private final String description;
+    @Id
+    private UUID id;
+
+    @Column(nullable = false)
+    private String title;
+
+    private String description;
+
+    @Enumerated(EnumType.STRING)
     private TaskStatus status;
-    private final Project project;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "project_id", nullable = false)
+    private Project project;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assignee_id")
     private User assignee;
+
+    protected Task() {
+        // Required by Hibernate.
+    }
 
     Task(String title, String description, Project project) {
         this(UUID.randomUUID(), title, description, project);
