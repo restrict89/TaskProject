@@ -2,7 +2,9 @@ package org.example.notification;
 
 import org.example.domain.Task;
 import org.example.domain.User;
+import org.springframework.stereotype.Service;
 
+@Service
 public class EmailNotificationService implements NotificationService {
     @Override
     public void notifyTaskAssigned(Task task, User user) {

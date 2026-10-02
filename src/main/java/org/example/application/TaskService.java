@@ -3,34 +3,71 @@ package org.example.application;
 import org.example.domain.Task;
 import org.example.domain.User;
 import org.example.notification.NotificationService;
+import org.example.repository.TaskRepository;
+import org.example.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
+import java.util.UUID;
 
+@Service
 public class TaskService {
+
+    private final TaskRepository taskRepository;
+    private final UserRepository userRepository;
     private final NotificationService notificationService;
 
-    public TaskService(NotificationService notificationService) {
-        this.notificationService = Objects.requireNonNull(notificationService, "notificationService");
+    public TaskService(
+            TaskRepository taskRepository,
+            UserRepository userRepository,
+            NotificationService notificationService
+    ) {
+        this.taskRepository = Objects.requireNonNull(
+                taskRepository, "taskRepository"
+        );
+        this.userRepository = Objects.requireNonNull(
+                userRepository, "userRepository"
+        );
+        this.notificationService = Objects.requireNonNull(
+                notificationService, "notificationService"
+        );
     }
 
-    public void assign(Task task, User user) {
-        Task requiredTask = Objects.requireNonNull(task, "task");
-        User requiredUser = Objects.requireNonNull(user, "user");
+    @Transactional
+    public void assign(UUID taskId, UUID userId) {
+        Objects.requireNonNull(taskId, "taskId");
+        Objects.requireNonNull(userId, "userId");
 
-        requiredTask.assignTo(requiredUser);
-        notificationService.notifyTaskAssigned(requiredTask, requiredUser);
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow();
+
+        User user = userRepository.findById(userId)
+                .orElseThrow();
+
+        task.assignTo(user);
+
+        notificationService.notifyTaskAssigned(task, user);
     }
 
-    public void start(Task task) {
-        Objects.requireNonNull(task, "task").startProgress();
+    @Transactional
+    public void start(UUID taskId) {
+        Objects.requireNonNull(taskId, "taskId");
+
+        Task task = taskRepository.findById(taskId).orElseThrow();
+
+        task.startProgress();
     }
 
-    public void complete(Task task) {
-        Task requiredTask = Objects.requireNonNull(task, "task");
+    @Transactional
+    public void complete(UUID taskId) {
+        Objects.requireNonNull(taskId, "taskId");
 
-        requiredTask.complete();
-        if (requiredTask.getAssignee() != null) {
-            notificationService.notifyTaskCompleted(requiredTask, requiredTask.getAssignee());
+        Task task = taskRepository.findById(taskId).orElseThrow();
+
+        task.complete();
+        if (task.getAssignee() != null) {
+            notificationService.notifyTaskCompleted(task, task.getAssignee());
         }
     }
 }
