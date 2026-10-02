@@ -3,10 +3,8 @@ package org.example.domain;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.Transaction;
-import org.hibernate.cfg.Configuration;
+import org.example.testsupport.HibernateTestSupport;
 import org.junit.jupiter.api.Test;
-
-import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -21,7 +19,7 @@ class TaskHibernateTest {
         task.assignTo(assignee);
         task.startProgress();
 
-        try (SessionFactory sessionFactory = sessionFactory()) {
+        try (SessionFactory sessionFactory = HibernateTestSupport.sessionFactory()) {
             try (Session session = sessionFactory.openSession()) {
                 Transaction transaction = session.beginTransaction();
                 session.persist(owner);
@@ -44,21 +42,4 @@ class TaskHibernateTest {
         }
     }
 
-    private static SessionFactory sessionFactory() {
-        Properties settings = new Properties();
-        settings.put("hibernate.connection.driver_class", "org.h2.Driver");
-        settings.put("hibernate.connection.url", "jdbc:h2:mem:taskdb;DB_CLOSE_DELAY=-1");
-        settings.put("hibernate.connection.username", "sa");
-        settings.put("hibernate.connection.password", "");
-        settings.put("hibernate.hbm2ddl.auto", "create-drop");
-        settings.put("hibernate.show_sql", "false");
-
-        Configuration configuration = new Configuration();
-        configuration.addAnnotatedClass(User.class);
-        configuration.addAnnotatedClass(Project.class);
-        configuration.addAnnotatedClass(Task.class);
-        configuration.setProperties(settings);
-
-        return configuration.buildSessionFactory();
-    }
 }

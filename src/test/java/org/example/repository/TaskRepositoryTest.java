@@ -6,17 +6,114 @@ import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
+import org.example.testsupport.HibernateTestSupport;
+import org.hibernate.Hibernate;
 import org.hibernate.SessionFactory;
-import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 
 import java.util.List;
-import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TaskRepositoryTest {
+    @Test
+    void findByAssigneeReturnsOnlyTasksAssignedToUser() {
+        User owner = new User("Alice", "alice@example.com");
+        User firstAssignee = new User("Kate", "kate@example.com");
+        User secondAssignee = new User("John", "john@example.com");
+        Project project = owner.createProject("Repository project");
+
+        Task firstTask = project.addTask("Assigned to Kate 1", "");
+        firstTask.assignTo(firstAssignee);
+        Task secondTask = project.addTask("Assigned to Kate 2", "");
+        secondTask.assignTo(firstAssignee);
+        Task thirdTask = project.addTask("Assigned to John", "");
+        thirdTask.assignTo(secondAssignee);
+
+        try (SessionFactory sessionFactory = HibernateTestSupport.sessionFactory()) {
+            try (EntityManager entityManager = sessionFactory.createEntityManager()) {
+                EntityTransaction transaction = entityManager.getTransaction();
+                transaction.begin();
+                entityManager.persist(owner);
+                entityManager.persist(firstAssignee);
+                entityManager.persist(secondAssignee);
+                entityManager.persist(project);
+                transaction.commit();
+
+                TaskRepository taskRepository = new JpaRepositoryFactory(entityManager)
+                        .getRepository(TaskRepository.class);
+
+                List<Task> tasks = taskRepository.findByAssignee(firstAssignee);
+
+                assertEquals(2, tasks.size());
+                assertEquals(
+                        List.of(firstTask.getTitle(), secondTask.getTitle()),
+                        tasks.stream()
+                                .map(Task::getTitle)
+                                .sorted()
+                                .toList()
+                );
+            }
+        }
+    }
+
+    @Test
+    void findByStatusReturnsOnlyTasksWithRequestedStatus() {
+        User owner = new User("Alice", "alice@example.com");
+        User firstAssignee = new User("Kate", "kate@example.com");
+        User secondAssignee = new User("John", "john@example.com");
+        Project project = owner.createProject("Repository project");
+
+        Task firstTodoTask = project.addTask("TODO task 1", "");
+        firstTodoTask.assignTo(firstAssignee);
+        Task secondTodoTask = project.addTask("TODO task 2", "");
+        secondTodoTask.assignTo(secondAssignee);
+        Task inProgressTask = project.addTask("IN_PROGRESS task", "");
+        inProgressTask.assignTo(firstAssignee);
+        inProgressTask.startProgress();
+        Task doneTask = project.addTask("DONE task", "");
+        doneTask.assignTo(secondAssignee);
+        doneTask.startProgress();
+        doneTask.complete();
+
+        try (SessionFactory sessionFactory = HibernateTestSupport.sessionFactory()) {
+            try (EntityManager entityManager = sessionFactory.createEntityManager()) {
+                EntityTransaction transaction = entityManager.getTransaction();
+                transaction.begin();
+                entityManager.persist(owner);
+                entityManager.persist(firstAssignee);
+                entityManager.persist(secondAssignee);
+                entityManager.persist(project);
+                transaction.commit();
+
+                TaskRepository taskRepository = new JpaRepositoryFactory(entityManager)
+                        .getRepository(TaskRepository.class);
+
+                List<Task> tasks = taskRepository.findByStatus(TaskStatus.TODO);
+
+                assertEquals(2, tasks.size());
+                assertEquals(
+                        List.of(firstTodoTask.getTitle(), secondTodoTask.getTitle()),
+                        tasks.stream()
+                                .map(Task::getTitle)
+                                .sorted()
+                                .toList()
+                );
+                for (Task task : tasks) {
+                    assertNotNull(task.getProject());
+                    assertTrue(Hibernate.isInitialized(task.getProject()));
+                    assertEquals(project.getId(), task.getProject().getId());
+
+                    assertNotNull(task.getAssignee());
+                    assertTrue(Hibernate.isInitialized(task.getAssignee()));
+                }
+            }
+        }
+    }
+
     @Test
     void findTasksByProjectOwnerReturnsOnlyTasksFromOwnersProjects() {
         User firstOwner = new User("Alice", "alice@example.com");
@@ -28,9 +125,8 @@ class TaskRepositoryTest {
         Project secondProject = secondOwner.createProject("Bob project");
         secondProject.addTask("Bob task", "");
 
-        try (SessionFactory sessionFactory = sessionFactory()) {
-            EntityManager entityManager = sessionFactory.createEntityManager();
-            try {
+        try (SessionFactory sessionFactory = HibernateTestSupport.sessionFactory()) {
+            try (EntityManager entityManager = sessionFactory.createEntityManager()) {
                 EntityTransaction transaction = entityManager.getTransaction();
                 transaction.begin();
                 entityManager.persist(firstOwner);
@@ -52,8 +148,6 @@ class TaskRepositoryTest {
                                 .sorted()
                                 .toList()
                 );
-            } finally {
-                entityManager.close();
             }
         }
     }
@@ -70,9 +164,8 @@ class TaskRepositoryTest {
         Project secondProject = secondOwner.createProject("Bob project");
         secondProject.addTask("Bob TODO task", "");
 
-        try (SessionFactory sessionFactory = sessionFactory()) {
-            EntityManager entityManager = sessionFactory.createEntityManager();
-            try {
+        try (SessionFactory sessionFactory = HibernateTestSupport.sessionFactory()) {
+            try (EntityManager entityManager = sessionFactory.createEntityManager()) {
                 EntityTransaction transaction = entityManager.getTransaction();
                 transaction.begin();
                 entityManager.persist(firstOwner);
@@ -92,27 +185,8 @@ class TaskRepositoryTest {
                 assertEquals(1, tasks.size());
                 assertEquals(todoTask.getTitle(), tasks.getFirst().getTitle());
                 assertEquals(TaskStatus.TODO, tasks.getFirst().getStatus());
-            } finally {
-                entityManager.close();
             }
         }
     }
 
-    private static SessionFactory sessionFactory() {
-        Properties settings = new Properties();
-        settings.put("hibernate.connection.driver_class", "org.h2.Driver");
-        settings.put("hibernate.connection.url", "jdbc:h2:mem:repositorydb;DB_CLOSE_DELAY=-1");
-        settings.put("hibernate.connection.username", "sa");
-        settings.put("hibernate.connection.password", "");
-        settings.put("hibernate.hbm2ddl.auto", "create-drop");
-        settings.put("hibernate.show_sql", "false");
-
-        Configuration configuration = new Configuration();
-        configuration.addAnnotatedClass(User.class);
-        configuration.addAnnotatedClass(Project.class);
-        configuration.addAnnotatedClass(Task.class);
-        configuration.setProperties(settings);
-
-        return configuration.buildSessionFactory();
-    }
 }
