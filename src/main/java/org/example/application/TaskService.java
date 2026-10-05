@@ -2,6 +2,8 @@ package org.example.application;
 
 import org.example.domain.Task;
 import org.example.domain.User;
+import org.example.exception.TaskNotFoundException;
+import org.example.exception.UserNotFoundException;
 import org.example.notification.NotificationService;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
@@ -40,10 +42,10 @@ public class TaskService {
         Objects.requireNonNull(userId, "userId");
 
         Task task = taskRepository.findById(taskId)
-                .orElseThrow();
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
 
         User user = userRepository.findById(userId)
-                .orElseThrow();
+                .orElseThrow(() -> new UserNotFoundException(userId));
 
         task.assignTo(user);
 
@@ -54,7 +56,8 @@ public class TaskService {
     public void start(UUID taskId) {
         Objects.requireNonNull(taskId, "taskId");
 
-        Task task = taskRepository.findById(taskId).orElseThrow();
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
 
         task.startProgress();
     }
@@ -63,11 +66,14 @@ public class TaskService {
     public void complete(UUID taskId) {
         Objects.requireNonNull(taskId, "taskId");
 
-        Task task = taskRepository.findById(taskId).orElseThrow();
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
 
         task.complete();
-        if (task.getAssignee() != null) {
-            notificationService.notifyTaskCompleted(task, task.getAssignee());
+
+        User assignee = task.getAssignee();
+        if (assignee!= null) {
+            notificationService.notifyTaskCompleted(task, assignee);
         }
     }
 }

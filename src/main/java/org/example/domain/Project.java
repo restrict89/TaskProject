@@ -1,13 +1,6 @@
 package org.example.domain;
 
-import jakarta.persistence.CascadeType;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -21,6 +14,7 @@ public class Project {
     @Id
     private UUID id;
 
+    @Column(nullable = false)
     private String name;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -64,6 +58,14 @@ public class Project {
         Task task = new Task(title, description, this);
         tasks.add(task);
         return task;
+    }
+
+    public void removeTask(Task task) {
+        Objects.requireNonNull(task, "task");
+
+        if (!tasks.remove(task)) {
+            throw new IllegalArgumentException("Task does not belong to this project");
+        }
     }
 
     private static String requireText(String value, String fieldName) {

@@ -17,6 +17,7 @@ public class Task {
     private String description;
 
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private TaskStatus status;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -26,6 +27,9 @@ public class Task {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assignee_id")
     private User assignee;
+
+    @Version
+    private long version;
 
     protected Task() {
         // Required by Hibernate.
@@ -68,21 +72,11 @@ public class Task {
     }
 
     public void startProgress() {
-        if (status != TaskStatus.TODO) {
-            throw new IllegalStateException(
-                    "Cannot start task with status " + status
-            );
-        }
-        status = TaskStatus.IN_PROGRESS;
+        changeStatus(TaskStatus.IN_PROGRESS);
     }
 
     public void complete() {
-        if (status != TaskStatus.IN_PROGRESS) {
-            throw new IllegalStateException(
-                    "Cannot complete task with status " + status
-            );
-        }
-        status = TaskStatus.DONE;
+        changeStatus(TaskStatus.DONE);
     }
 
     private void changeStatus(TaskStatus nextStatus) {
