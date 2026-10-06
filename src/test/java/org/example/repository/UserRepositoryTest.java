@@ -10,6 +10,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import static org.example.testsupport.JpaTestSupport.flushAndClear;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @DataJpaTest
@@ -33,8 +34,7 @@ public class UserRepositoryTest {
 
         userRepository.save(user);
 
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear(entityManager);
 
         User foundUser = userRepository.findById(user.getId()).orElseThrow();
 

@@ -13,13 +13,13 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.example.testsupport.RepositoryTestSupport.repositoryProxy;
+import static org.example.testsupport.RepositoryTestSupport.unusedTaskRepository;
+import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -50,11 +50,10 @@ class ProjectServiceTest {
         User owner = new User("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         AtomicReference<Project> savedProject = new AtomicReference<>();
-        AtomicReference<Task> savedTask = new AtomicReference<>();
         ProjectService projectService = new ProjectService(
                 projectRepository(project, savedProject),
                 userRepository(owner),
-                taskRepository(savedTask)
+                unusedTaskRepository()
         );
 
         UUID taskId = projectService.addTask(
@@ -67,7 +66,6 @@ class ProjectServiceTest {
         assertEquals(1, project.getTasks().size());
 
         Task task = project.getTasks().getFirst();
-        assertSame(task, savedTask.get());
         assertEquals(task.getId(), taskId);
         assertEquals("Create service test", task.getTitle());
         assertEquals("Check ProjectService.addTask", task.getDescription());
@@ -169,61 +167,6 @@ class ProjectServiceTest {
             }
             throw new UnsupportedOperationException(methodName);
         });
-    }
-
-    private static TaskRepository taskRepository(AtomicReference<Task> savedTask) {
-        return repositoryProxy(TaskRepository.class, invocation -> {
-            if (invocation.method().getName().equals("save")) {
-                savedTask.set((Task) invocation.arguments()[0]);
-                return savedTask.get();
-            }
-            throw new UnsupportedOperationException(invocation.method().getName());
-        });
-    }
-
-    private static TaskRepository unusedTaskRepository() {
-        return repositoryProxy(TaskRepository.class, invocation -> {
-            throw new UnsupportedOperationException(invocation.method().getName());
-        });
-    }
-
-    private static UserRepository userRepository(User user) {
-        return repositoryProxy(UserRepository.class, invocation -> {
-            String methodName = invocation.method().getName();
-            if (methodName.equals("findById")) {
-                UUID userId = (UUID) invocation.arguments()[0];
-                return user.getId().equals(userId)
-                        ? Optional.of(user)
-                        : Optional.empty();
-            }
-            throw new UnsupportedOperationException(methodName);
-        });
-    }
-
-    private static <T> T repositoryProxy(
-            Class<T> repositoryType,
-            RepositoryInvocationHandler handler
-    ) {
-        InvocationHandler invocationHandler = (proxy, method, arguments) -> {
-            if (method.getDeclaringClass() == Object.class) {
-                return method.invoke(handler, arguments);
-            }
-            return handler.invoke(new RepositoryInvocation(method, arguments));
-        };
-
-        return repositoryType.cast(Proxy.newProxyInstance(
-                repositoryType.getClassLoader(),
-                new Class<?>[]{repositoryType},
-                invocationHandler
-        ));
-    }
-
-    @FunctionalInterface
-    private interface RepositoryInvocationHandler {
-        Object invoke(RepositoryInvocation invocation) throws Throwable;
-    }
-
-    private record RepositoryInvocation(Method method, Object[] arguments) {
     }
 
     private static void persistInitialData(

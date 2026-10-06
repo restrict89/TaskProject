@@ -6,14 +6,13 @@ import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.notification.FakeNotificationService;
 import org.example.repository.TaskRepository;
-import org.example.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Proxy;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.example.testsupport.RepositoryTestSupport.repositoryProxy;
+import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -97,46 +96,5 @@ class TaskServiceTest {
             }
             throw new UnsupportedOperationException(invocation.method().getName());
         });
-    }
-
-    private static UserRepository userRepository(User user) {
-        return repositoryProxy(UserRepository.class, invocation -> {
-            if (invocation.method().getName().equals("findById")) {
-                UUID userId = (UUID) invocation.arguments()[0];
-                return user.getId().equals(userId)
-                        ? Optional.of(user)
-                        : Optional.empty();
-            }
-            throw new UnsupportedOperationException(invocation.method().getName());
-        });
-    }
-
-    private static <T> T repositoryProxy(
-            Class<T> repositoryType,
-            RepositoryInvocationHandler handler
-    ) {
-        InvocationHandler invocationHandler = (proxy, method, arguments) -> {
-            if (method.getDeclaringClass() == Object.class) {
-                return method.invoke(handler, arguments);
-            }
-            return handler.invoke(new RepositoryInvocation(method, arguments));
-        };
-
-        return repositoryType.cast(Proxy.newProxyInstance(
-                repositoryType.getClassLoader(),
-                new Class<?>[]{repositoryType},
-                invocationHandler
-        ));
-    }
-
-    @FunctionalInterface
-    private interface RepositoryInvocationHandler {
-        Object invoke(RepositoryInvocation invocation) throws Throwable;
-    }
-
-    private record RepositoryInvocation(
-            java.lang.reflect.Method method,
-            Object[] arguments
-    ) {
     }
 }

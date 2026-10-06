@@ -13,6 +13,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import static org.example.testsupport.JpaTestSupport.flushAndClear;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @DataJpaTest
@@ -50,8 +51,7 @@ class ProjectRepositoryTest {
 
         projectRepository.save(project);
 
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear(entityManager);
 
         Task foundTask = taskRepository.findById(task.getId())
                 .orElseThrow();
