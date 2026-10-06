@@ -54,6 +54,7 @@ public class ProjectService {
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
 
         Task task = project.addTask(title, description);
+        taskRepository.save(task);
 
         return task.getId();
     }

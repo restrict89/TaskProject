@@ -50,10 +50,11 @@ class ProjectServiceTest {
         User owner = new User("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         AtomicReference<Project> savedProject = new AtomicReference<>();
+        AtomicReference<Task> savedTask = new AtomicReference<>();
         ProjectService projectService = new ProjectService(
                 projectRepository(project, savedProject),
                 userRepository(owner),
-                unusedTaskRepository()
+                taskRepository(savedTask)
         );
 
         UUID taskId = projectService.addTask(
@@ -62,10 +63,11 @@ class ProjectServiceTest {
                 "Check ProjectService.addTask"
         );
 
-        assertTrue(savedProject.get() == null, "addTask must not call save()");
+        assertTrue(savedProject.get() == null, "addTask must not save project directly");
         assertEquals(1, project.getTasks().size());
 
         Task task = project.getTasks().getFirst();
+        assertSame(task, savedTask.get());
         assertEquals(task.getId(), taskId);
         assertEquals("Create service test", task.getTitle());
         assertEquals("Check ProjectService.addTask", task.getDescription());
@@ -166,6 +168,16 @@ class ProjectServiceTest {
                 throw new AssertionError("removeTask must not call " + methodName + "()");
             }
             throw new UnsupportedOperationException(methodName);
+        });
+    }
+
+    private static TaskRepository taskRepository(AtomicReference<Task> savedTask) {
+        return repositoryProxy(TaskRepository.class, invocation -> {
+            if (invocation.method().getName().equals("save")) {
+                savedTask.set((Task) invocation.arguments()[0]);
+                return savedTask.get();
+            }
+            throw new UnsupportedOperationException(invocation.method().getName());
         });
     }
 
