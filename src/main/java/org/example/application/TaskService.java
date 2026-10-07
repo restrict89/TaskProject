@@ -1,12 +1,14 @@
 package org.example.application;
 
+import org.example.application.event.TaskAssignedEvent;
+import org.example.application.event.TaskCompletedEvent;
 import org.example.domain.Task;
 import org.example.domain.User;
 import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
-import org.example.notification.NotificationService;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,12 +20,12 @@ public class TaskService {
 
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
-    private final NotificationService notificationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TaskService(
             TaskRepository taskRepository,
             UserRepository userRepository,
-            NotificationService notificationService
+            ApplicationEventPublisher eventPublisher
     ) {
         this.taskRepository = Objects.requireNonNull(
                 taskRepository, "taskRepository"
@@ -31,8 +33,8 @@ public class TaskService {
         this.userRepository = Objects.requireNonNull(
                 userRepository, "userRepository"
         );
-        this.notificationService = Objects.requireNonNull(
-                notificationService, "notificationService"
+        this.eventPublisher = Objects.requireNonNull(
+                eventPublisher, "eventPublisher"
         );
     }
 
@@ -49,7 +51,7 @@ public class TaskService {
 
         task.assignTo(user);
 
-        notificationService.notifyTaskAssigned(task, user);
+        eventPublisher.publishEvent(new TaskAssignedEvent(task.getId(), user.getId()));
     }
 
     @Transactional
@@ -72,8 +74,8 @@ public class TaskService {
         task.complete();
 
         User assignee = task.getAssignee();
-        if (assignee!= null) {
-            notificationService.notifyTaskCompleted(task, assignee);
+        if (assignee != null) {
+            eventPublisher.publishEvent(new TaskCompletedEvent(task.getId(), assignee.getId()));
         }
     }
 }

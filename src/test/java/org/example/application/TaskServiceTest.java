@@ -1,69 +1,79 @@
 package org.example.application;
 
+import org.example.application.event.TaskAssignedEvent;
+import org.example.application.event.TaskCompletedEvent;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
-import org.example.notification.FakeNotificationService;
 import org.example.repository.TaskRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.example.testsupport.RepositoryTestSupport.repositoryProxy;
 import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class TaskServiceTest {
     @Test
-    void assignsTaskAndSendsNotification() {
-        FakeNotificationService notifications = new FakeNotificationService();
+    void assignsTaskAndPublishesEvent() {
+        AtomicReference<Object> publishedEvent = new AtomicReference<>();
         User user = new User("Alice", "alice@example.com");
         Task task = createTask(user);
-        TaskService taskService = taskService(task, user, notifications);
+        TaskService taskService = taskService(task, user, publishedEvent::set);
 
         taskService.assign(task.getId(), user.getId());
 
         assertSame(user, task.getAssignee());
-        assertNotNull(notifications.getLastNotification());
-        assertEquals("assigned", notifications.getLastNotification().type());
-        assertSame(task, notifications.getLastNotification().task());
-        assertSame(user, notifications.getLastNotification().user());
+
+        TaskAssignedEvent event = assertInstanceOf(
+                TaskAssignedEvent.class,
+                publishedEvent.get()
+        );
+        assertEquals(task.getId(), event.taskId());
+        assertEquals(user.getId(), event.assigneeId());
     }
 
     @Test
-    void startsAndCompletesTaskAndNotifiesAssignee() {
-        FakeNotificationService notifications = new FakeNotificationService();
+    void startsAndCompletesTask() {
+        AtomicReference<Object> publishedEvent = new AtomicReference<>();
         User user = new User("Alice", "alice@example.com");
         Task task = createTask(user);
-        TaskService taskService = taskService(task, user, notifications);
+        TaskService taskService = taskService(task, user, publishedEvent::set);
 
         taskService.assign(task.getId(), user.getId());
         taskService.start(task.getId());
         taskService.complete(task.getId());
 
         assertEquals(TaskStatus.DONE, task.getStatus());
-        assertEquals("completed", notifications.getLastNotification().type());
-        assertSame(task, notifications.getLastNotification().task());
-        assertSame(user, notifications.getLastNotification().user());
+
+        TaskCompletedEvent event = assertInstanceOf(
+                TaskCompletedEvent.class,
+                publishedEvent.get()
+        );
+        assertEquals(task.getId(), event.taskId());
+        assertEquals(user.getId(), event.assigneeId());
     }
 
     @Test
-    void completeWithoutAssigneeDoesNotSendCompletionNotification() {
-        FakeNotificationService notifications = new FakeNotificationService();
+    void completesTaskWithoutAssignee() {
+        AtomicReference<Object> publishedEvent = new AtomicReference<>();
         User user = new User("Alice", "alice@example.com");
         Task task = createTask(user);
-        TaskService taskService = taskService(task, user, notifications);
+        TaskService taskService = taskService(task, user, publishedEvent::set);
 
         taskService.start(task.getId());
         taskService.complete(task.getId());
 
         assertEquals(TaskStatus.DONE, task.getStatus());
-        assertNull(notifications.getLastNotification());
+        assertNull(publishedEvent.get());
     }
 
     private static Task createTask(User owner) {
@@ -74,12 +84,12 @@ class TaskServiceTest {
     private static TaskService taskService(
             Task task,
             User user,
-            FakeNotificationService notifications
+            ApplicationEventPublisher eventPublisher
     ) {
         return new TaskService(
                 taskRepository(task),
                 userRepository(user),
-                notifications
+                eventPublisher
         );
     }
 
