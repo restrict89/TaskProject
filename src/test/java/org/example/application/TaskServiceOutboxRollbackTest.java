@@ -1,0 +1,111 @@
+package org.example.application;
+
+import jakarta.persistence.EntityManager;
+import org.example.domain.OutboxEvent;
+import org.example.domain.Project;
+import org.example.domain.Task;
+import org.example.domain.User;
+import org.example.repository.OutboxEventRepository;
+import org.example.repository.ProjectRepository;
+import org.example.repository.TaskRepository;
+import org.example.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+
+@SpringBootTest
+@Testcontainers
+public class TaskServiceOutboxRollbackTest {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres =
+            new PostgreSQLContainer<>("postgres:17-alpine");
+
+    @Autowired
+    private TaskService taskService;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private ProjectRepository projectRepository;
+
+    @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @MockitoBean
+    private OutboxEventRepository outboxEventRepository;
+
+    @Test
+    void shouldRollbackAssignmentWhenOutboxSaveFails() {
+        AssignmentIds ids = transactionTemplate.execute(status -> {
+            User owner = new User("Outbox Rollback Owner", "outbox-rollback-owner@example.com");
+            userRepository.save(owner);
+
+            User assignee = new User("Outbox Rollback Assignee", "outbox-rollback-assignee@example.com");
+            userRepository.save(assignee);
+
+            Project project = owner.createProject("Backend");
+            Task task = project.addTask("Implement login", "Add authentication");
+            projectRepository.save(project);
+
+            return new AssignmentIds(task.getId(), assignee.getId());
+        });
+
+        doThrow(new RuntimeException("Outbox save failed"))
+                .when(outboxEventRepository)
+                .save(any(OutboxEvent.class));
+
+        assertThrows(
+                RuntimeException.class,
+                () -> transactionTemplate.executeWithoutResult(status ->
+                        taskService.assign(ids.taskId(), ids.assigneeId())
+                )
+        );
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task foundTask = taskRepository.findById(ids.taskId())
+                    .orElseThrow();
+
+            assertNull(foundTask.getAssignee());
+            assertEquals(0L, countTaskAssignedOutboxEvents(ids.taskId()));
+        });
+    }
+
+    private long countTaskAssignedOutboxEvents(UUID taskId) {
+        Number result = (Number) entityManager.createNativeQuery("""
+                        SELECT COUNT(*)
+                        FROM outbox_events
+                        WHERE event_type = 'TASK_ASSIGNED'
+                          AND payload ->> 'taskId' = :taskId
+                        """)
+                .setParameter("taskId", taskId.toString())
+                .getSingleResult();
+
+        return result.longValue();
+    }
+
+    private record AssignmentIds(UUID taskId, UUID assigneeId) {
+    }
+}

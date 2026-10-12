@@ -1,24 +1,20 @@
 package org.example.application;
 
 import jakarta.persistence.EntityManager;
-import org.example.application.event.TaskAssignedEvent;
-import org.example.application.event.TaskCompletedEvent;
+import org.example.domain.OutboxEvent;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.notification.NotificationService;
+import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.event.EventListener;
-import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,10 +22,13 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.example.testsupport.JpaTestSupport.flushAndClear;
+import static org.example.testsupport.JsonTestHelper.readPayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,16 +62,13 @@ public class TaskServiceIntegrationTest {
     private TaskRepository taskRepository;
 
     @Autowired
+    private OutboxEventRepository outboxEventRepository;
+
+    @Autowired
     private EntityManager entityManager;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
-
-    @MockitoBean
-    private TaskAssignedEventHandler taskAssignedEventHandler;
-
-    @MockitoBean
-    private TaskCompletedEventHandler taskCompletedEventHandler;
 
     @MockitoBean
     private NotificationService notificationService;
@@ -131,7 +127,7 @@ public class TaskServiceIntegrationTest {
 
     @Test
     @Transactional
-    void shouldPublishTaskAssignedEventWhenTaskAssigned() {
+    void shouldSaveOutboxEventWhenTaskAssigned() {
         User owner = new User("Anna", "anna@example.com");
         userRepository.save(owner);
 
@@ -149,22 +145,75 @@ public class TaskServiceIntegrationTest {
 
         flushAndClear(entityManager);
 
-        ArgumentCaptor<TaskAssignedEvent> eventCaptor =
-                ArgumentCaptor.forClass(TaskAssignedEvent.class);
-
         taskService.assign(taskId, assignee.getId());
 
-        verify(taskAssignedEventHandler).handle(eventCaptor.capture());
+        flushAndClear(entityManager);
 
-        TaskAssignedEvent event = eventCaptor.getValue();
+        List<OutboxEvent> events = outboxEventRepository.findTaskAssignedEvents(taskId.toString());
 
-        assertEquals(taskId, event.taskId());
-        assertEquals(assignee.getId(), event.assigneeId());
+        assertEquals(1, events.size());
+
+        OutboxEvent event = events.getFirst();
+        TaskAssignedPayload payload = readPayload(event.getPayload(), TaskAssignedPayload.class);
+
+        assertEquals("TASK_ASSIGNED", event.getEventType());
+        assertEquals(taskId.toString(), payload.taskId());
+        assertEquals(assignee.getId().toString(), payload.assigneeId());
+        assertNotNull(event.getId());
+        assertNotNull(event.getCreatedAt());
+        assertNull(event.getProcessedAt());
+    }
+
+    @Test
+    void shouldSaveTaskAssignmentAndOutboxEventInSameTransaction() {
+        AssignmentIds ids = transactionTemplate.execute(status -> {
+            User owner = new User("Outbox Owner", "outbox-owner@example.com");
+            userRepository.save(owner);
+
+            User assignee = new User("Outbox Assignee", "outbox-assignee@example.com");
+            userRepository.save(assignee);
+
+            Project project = owner.createProject("Backend");
+            projectRepository.save(project);
+
+            UUID taskId = projectService.addTask(
+                    project.getId(),
+                    "Implement login",
+                    "Add authentication"
+            );
+
+            return new AssignmentIds(taskId, assignee.getId());
+        });
+
+        transactionTemplate.executeWithoutResult(status ->
+                taskService.assign(ids.taskId(), ids.assigneeId())
+        );
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task foundTask = taskRepository.findById(ids.taskId())
+                    .orElseThrow();
+
+            List<OutboxEvent> events =
+                    outboxEventRepository.findTaskAssignedEvents(ids.taskId().toString());
+
+            assertEquals(1, events.size());
+
+            OutboxEvent event = events.getFirst();
+            TaskAssignedPayload payload = readPayload(event.getPayload(), TaskAssignedPayload.class);
+
+            assertEquals(ids.assigneeId(), foundTask.getAssignee().getId());
+            assertEquals("TASK_ASSIGNED", event.getEventType());
+            assertEquals(ids.taskId().toString(), payload.taskId());
+            assertEquals(ids.assigneeId().toString(), payload.assigneeId());
+            assertNotNull(event.getId());
+            assertNotNull(event.getCreatedAt());
+            assertNull(event.getProcessedAt());
+        });
     }
 
     @Test
     @Transactional
-    void shouldPublishTaskCompletedEventWhenTaskCompleted() {
+    void shouldSaveOutboxEventWhenTaskCompleted() {
         User owner = new User("Anna", "anna@example.com");
         userRepository.save(owner);
 
@@ -185,22 +234,32 @@ public class TaskServiceIntegrationTest {
         taskService.assign(taskId, assignee.getId());
         taskService.start(taskId);
 
-        ArgumentCaptor<TaskCompletedEvent> eventCaptor =
-                ArgumentCaptor.forClass(TaskCompletedEvent.class);
-
         taskService.complete(taskId);
 
-        verify(taskCompletedEventHandler).handle(eventCaptor.capture());
+        flushAndClear(entityManager);
 
-        TaskCompletedEvent event = eventCaptor.getValue();
+        List<OutboxEvent> events = outboxEventRepository.findByProcessedAtIsNullOrderByCreatedAtAscIdAsc()
+                .stream()
+                .filter(event -> event.getEventType().equals("TASK_COMPLETED"))
+                .filter(event -> event.getPayload().contains(taskId.toString()))
+                .toList();
 
-        assertEquals(taskId, event.taskId());
-        assertEquals(assignee.getId(), event.assigneeId());
+        assertEquals(1, events.size());
+
+        OutboxEvent event = events.getFirst();
+        TaskCompletedPayload payload = readPayload(event.getPayload(), TaskCompletedPayload.class);
+
+        assertEquals("TASK_COMPLETED", event.getEventType());
+        assertEquals(taskId.toString(), payload.taskId());
+        assertEquals(assignee.getId().toString(), payload.assigneeId());
+        assertNotNull(event.getId());
+        assertNotNull(event.getCreatedAt());
+        assertNull(event.getProcessedAt());
     }
 
     @Test
     @Transactional
-    void shouldCompleteUnassignedTaskWithoutPublishingCompletedEvent() {
+    void shouldCompleteUnassignedTaskWithoutSavingCompletedOutboxEvent() {
         User owner = new User("Anna", "anna@example.com");
         userRepository.save(owner);
 
@@ -225,12 +284,17 @@ public class TaskServiceIntegrationTest {
 
         assertEquals(TaskStatus.DONE, foundTask.getStatus());
 
-        verify(taskCompletedEventHandler, never())
-                .handle(any(TaskCompletedEvent.class));
+        List<OutboxEvent> events = outboxEventRepository.findByProcessedAtIsNullOrderByCreatedAtAscIdAsc()
+                .stream()
+                .filter(event -> event.getEventType().equals("TASK_COMPLETED"))
+                .filter(event -> event.getPayload().contains(taskId.toString()))
+                .toList();
+
+        assertEquals(0, events.size());
     }
 
     @Test
-    void shouldNotifyAssigneeWhenTaskCompleted() {
+    void shouldNotNotifyAssigneeDirectlyWhenTaskCompleted() {
         CompletedTaskIds ids = transactionTemplate.execute(status -> {
             User owner = new User("Complete Owner", "complete-owner@example.com");
             userRepository.save(owner);
@@ -251,15 +315,8 @@ public class TaskServiceIntegrationTest {
 
         transactionTemplate.executeWithoutResult(status -> taskService.complete(ids.taskId()));
 
-        ArgumentCaptor<Task> taskCaptor = ArgumentCaptor.forClass(Task.class);
-        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-
-        verify(notificationService)
-                .notifyTaskCompleted(taskCaptor.capture(), userCaptor.capture());
-
-        assertEquals(ids.taskId(), taskCaptor.getValue().getId());
-        assertEquals(TaskStatus.DONE, taskCaptor.getValue().getStatus());
-        assertEquals(ids.assigneeId(), userCaptor.getValue().getId());
+        verify(notificationService, never())
+                .notifyTaskCompleted(any(Task.class), any(User.class));
     }
 
     @Test
@@ -367,57 +424,12 @@ public class TaskServiceIntegrationTest {
     private record AssignmentIds(UUID taskId, UUID assigneeId) {
     }
 
+    private record TaskAssignedPayload(String taskId, String assigneeId) {
+    }
+
+    private record TaskCompletedPayload(String taskId, String assigneeId) {
+    }
+
     private record CompletedTaskIds(UUID taskId, UUID assigneeId) {
-    }
-
-    interface TaskAssignedEventHandler {
-        void handle(TaskAssignedEvent event);
-    }
-
-    interface TaskCompletedEventHandler {
-        void handle(TaskCompletedEvent event);
-    }
-
-    @TestConfiguration
-    static class TaskEventTestConfiguration {
-        @Bean
-        TaskAssignedEventListener taskAssignedEventListener(
-                TaskAssignedEventHandler handler
-        ) {
-            return new TaskAssignedEventListener(handler);
-        }
-
-        @Bean
-        TaskCompletedEventListener taskCompletedEventListener(
-                TaskCompletedEventHandler handler
-        ) {
-            return new TaskCompletedEventListener(handler);
-        }
-    }
-
-    static class TaskAssignedEventListener {
-        private final TaskAssignedEventHandler handler;
-
-        TaskAssignedEventListener(TaskAssignedEventHandler handler) {
-            this.handler = handler;
-        }
-
-        @EventListener
-        void onTaskAssigned(TaskAssignedEvent event) {
-            handler.handle(event);
-        }
-    }
-
-    static class TaskCompletedEventListener {
-        private final TaskCompletedEventHandler handler;
-
-        TaskCompletedEventListener(TaskCompletedEventHandler handler) {
-            this.handler = handler;
-        }
-
-        @EventListener
-        void onTaskCompleted(TaskCompletedEvent event) {
-            handler.handle(event);
-        }
     }
 }

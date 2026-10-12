@@ -1,31 +1,38 @@
 package org.example.application;
 
-import org.example.application.event.TaskAssignedEvent;
-import org.example.application.event.TaskCompletedEvent;
+import org.example.helper.JsonHelper;
+import org.example.domain.OutboxEvent;
 import org.example.domain.Task;
 import org.example.domain.User;
 import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
+import org.example.notification.TaskAssignedEvent;
+import org.example.notification.TaskCompletedEvent;
+import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
 import java.util.UUID;
 
+import static org.example.outbox.OutboxEventType.TASK_ASSIGNED;
+import static org.example.outbox.OutboxEventType.TASK_COMPLETED;
+
 @Service
 public class TaskService {
 
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
-    private final ApplicationEventPublisher eventPublisher;
+    private final OutboxEventRepository outboxEventRepository;
+    private final JsonHelper jsonHelper;
 
     public TaskService(
             TaskRepository taskRepository,
             UserRepository userRepository,
-            ApplicationEventPublisher eventPublisher
+            OutboxEventRepository outboxEventRepository,
+            JsonHelper jsonHelper
     ) {
         this.taskRepository = Objects.requireNonNull(
                 taskRepository, "taskRepository"
@@ -33,8 +40,11 @@ public class TaskService {
         this.userRepository = Objects.requireNonNull(
                 userRepository, "userRepository"
         );
-        this.eventPublisher = Objects.requireNonNull(
-                eventPublisher, "eventPublisher"
+        this.outboxEventRepository = Objects.requireNonNull(
+                outboxEventRepository, "outboxEventRepository"
+        );
+        this.jsonHelper = Objects.requireNonNull(
+                jsonHelper, "jsonHelper"
         );
     }
 
@@ -51,7 +61,9 @@ public class TaskService {
 
         task.assignTo(user);
 
-        eventPublisher.publishEvent(new TaskAssignedEvent(task.getId(), user.getId()));
+        String payload = jsonHelper.toJson(new TaskAssignedEvent(task.getId(), user.getId()));
+
+        outboxEventRepository.save(new OutboxEvent(TASK_ASSIGNED.name(), payload));
     }
 
     @Transactional
@@ -75,7 +87,8 @@ public class TaskService {
 
         User assignee = task.getAssignee();
         if (assignee != null) {
-            eventPublisher.publishEvent(new TaskCompletedEvent(task.getId(), assignee.getId()));
+            String payload = jsonHelper.toJson(new TaskCompletedEvent(task.getId(), assignee.getId()));
+            outboxEventRepository.save(new OutboxEvent(TASK_COMPLETED.name(), payload));
         }
     }
 }

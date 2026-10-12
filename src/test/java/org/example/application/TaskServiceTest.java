@@ -1,14 +1,15 @@
 package org.example.application;
 
-import org.example.application.event.TaskAssignedEvent;
-import org.example.application.event.TaskCompletedEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.helper.JsonHelper;
+import org.example.domain.OutboxEvent;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
+import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -17,36 +18,35 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.example.testsupport.RepositoryTestSupport.repositoryProxy;
 import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class TaskServiceTest {
     @Test
-    void assignsTaskAndPublishesEvent() {
-        AtomicReference<Object> publishedEvent = new AtomicReference<>();
+    void assignsTaskAndSavesOutboxEvent() {
+        AtomicReference<OutboxEvent> savedOutboxEvent = new AtomicReference<>();
         User user = new User("Alice", "alice@example.com");
         Task task = createTask(user);
-        TaskService taskService = taskService(task, user, publishedEvent::set);
+        TaskService taskService = taskService(task, user, savedOutboxEvent);
 
         taskService.assign(task.getId(), user.getId());
 
         assertSame(user, task.getAssignee());
 
-        TaskAssignedEvent event = assertInstanceOf(
-                TaskAssignedEvent.class,
-                publishedEvent.get()
+        OutboxEvent event = savedOutboxEvent.get();
+        assertEquals("TASK_ASSIGNED", event.getEventType());
+        assertEquals(
+                "{\"taskId\":\"%s\",\"assigneeId\":\"%s\"}".formatted(task.getId(), user.getId()),
+                event.getPayload()
         );
-        assertEquals(task.getId(), event.taskId());
-        assertEquals(user.getId(), event.assigneeId());
     }
 
     @Test
     void startsAndCompletesTask() {
-        AtomicReference<Object> publishedEvent = new AtomicReference<>();
+        AtomicReference<OutboxEvent> savedOutboxEvent = new AtomicReference<>();
         User user = new User("Alice", "alice@example.com");
         Task task = createTask(user);
-        TaskService taskService = taskService(task, user, publishedEvent::set);
+        TaskService taskService = taskService(task, user, savedOutboxEvent);
 
         taskService.assign(task.getId(), user.getId());
         taskService.start(task.getId());
@@ -54,26 +54,26 @@ class TaskServiceTest {
 
         assertEquals(TaskStatus.DONE, task.getStatus());
 
-        TaskCompletedEvent event = assertInstanceOf(
-                TaskCompletedEvent.class,
-                publishedEvent.get()
+        OutboxEvent event = savedOutboxEvent.get();
+        assertEquals("TASK_COMPLETED", event.getEventType());
+        assertEquals(
+                "{\"taskId\":\"%s\",\"assigneeId\":\"%s\"}".formatted(task.getId(), user.getId()),
+                event.getPayload()
         );
-        assertEquals(task.getId(), event.taskId());
-        assertEquals(user.getId(), event.assigneeId());
     }
 
     @Test
     void completesTaskWithoutAssignee() {
-        AtomicReference<Object> publishedEvent = new AtomicReference<>();
+        AtomicReference<OutboxEvent> savedOutboxEvent = new AtomicReference<>();
         User user = new User("Alice", "alice@example.com");
         Task task = createTask(user);
-        TaskService taskService = taskService(task, user, publishedEvent::set);
+        TaskService taskService = taskService(task, user, savedOutboxEvent);
 
         taskService.start(task.getId());
         taskService.complete(task.getId());
 
         assertEquals(TaskStatus.DONE, task.getStatus());
-        assertNull(publishedEvent.get());
+        assertNull(savedOutboxEvent.get());
     }
 
     private static Task createTask(User owner) {
@@ -84,12 +84,13 @@ class TaskServiceTest {
     private static TaskService taskService(
             Task task,
             User user,
-            ApplicationEventPublisher eventPublisher
+            AtomicReference<OutboxEvent> savedOutboxEvent
     ) {
         return new TaskService(
                 taskRepository(task),
                 userRepository(user),
-                eventPublisher
+                outboxEventRepository(savedOutboxEvent),
+                new JsonHelper(new ObjectMapper())
         );
     }
 
@@ -103,6 +104,19 @@ class TaskServiceTest {
             }
             if (invocation.method().getName().equals("save")) {
                 throw new AssertionError("TaskService must not call save()");
+            }
+            throw new UnsupportedOperationException(invocation.method().getName());
+        });
+    }
+
+    private static OutboxEventRepository outboxEventRepository(
+            AtomicReference<OutboxEvent> savedOutboxEvent
+    ) {
+        return repositoryProxy(OutboxEventRepository.class, invocation -> {
+            if (invocation.method().getName().equals("save")) {
+                OutboxEvent event = (OutboxEvent) invocation.arguments()[0];
+                savedOutboxEvent.set(event);
+                return event;
             }
             throw new UnsupportedOperationException(invocation.method().getName());
         });

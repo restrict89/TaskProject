@@ -1,4 +1,4 @@
-package org.example.application.event;
+package org.example.notification;
 
 import java.util.UUID;
 

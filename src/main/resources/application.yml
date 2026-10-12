@@ -11,3 +11,7 @@ spring:
     properties:
       hibernate:
         format_sql: true
+outbox:
+  poll-delay-ms: 5000
+  scheduler:
+    enabled: false
