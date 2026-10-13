@@ -1,5 +1,4 @@
 package org.example.outbox;
-
 import org.example.application.ProjectService;
 import org.example.application.TaskService;
 import org.example.domain.OutboxEvent;

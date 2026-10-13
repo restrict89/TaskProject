@@ -1,5 +1,4 @@
 package org.example.application;
-
 import jakarta.persistence.EntityManager;
 import org.example.domain.OutboxEvent;
 import org.example.domain.Project;
