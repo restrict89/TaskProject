@@ -4,8 +4,10 @@ import org.example.helper.JsonHelper;
 import org.example.domain.OutboxEvent;
 import org.example.domain.Task;
 import org.example.domain.User;
+import org.example.dto.response.TaskResponse;
 import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
+import org.example.mapper.TaskMapper;
 import org.example.notification.TaskAssignedEvent;
 import org.example.notification.TaskCompletedEvent;
 import org.example.repository.OutboxEventRepository;
@@ -27,12 +29,14 @@ public class TaskService {
     private final UserRepository userRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final JsonHelper jsonHelper;
+    private final TaskMapper taskMapper;
 
     public TaskService(
             TaskRepository taskRepository,
             UserRepository userRepository,
             OutboxEventRepository outboxEventRepository,
-            JsonHelper jsonHelper
+            JsonHelper jsonHelper,
+            TaskMapper taskMapper
     ) {
         this.taskRepository = Objects.requireNonNull(
                 taskRepository, "taskRepository"
@@ -46,6 +50,19 @@ public class TaskService {
         this.jsonHelper = Objects.requireNonNull(
                 jsonHelper, "jsonHelper"
         );
+        this.taskMapper = Objects.requireNonNull(
+                taskMapper, "taskMapper"
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public TaskResponse getTask(UUID taskId) {
+        Objects.requireNonNull(taskId, "taskId");
+
+        Task task = taskRepository.findByIdWithProjectAndAssignee(taskId)
+                .orElseThrow(() -> new TaskNotFoundException(taskId));
+
+        return taskMapper.toResponse(task);
     }
 
     @Transactional

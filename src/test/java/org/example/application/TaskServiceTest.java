@@ -7,8 +7,11 @@ import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
+import org.example.dto.response.TaskResponse;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
+import org.example.mapper.TaskMapper;
+import org.mapstruct.factory.Mappers;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -22,6 +25,27 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 class TaskServiceTest {
+    private static final TaskMapper TASK_MAPPER = Mappers.getMapper(TaskMapper.class);
+
+    @Test
+    void getsTaskById() {
+        AtomicReference<OutboxEvent> savedOutboxEvent = new AtomicReference<>();
+        User user = new User("Alice", "alice@example.com");
+        Task task = createTask(user);
+        task.assignTo(user);
+        task.startProgress();
+        TaskService taskService = taskService(task, user, savedOutboxEvent);
+
+        TaskResponse response = taskService.getTask(task.getId());
+
+        assertEquals(task.getId(), response.id());
+        assertEquals(task.getTitle(), response.title());
+        assertEquals(task.getDescription(), response.description());
+        assertEquals(TaskStatus.IN_PROGRESS, response.status());
+        assertEquals(task.getProject().getId(), response.projectId());
+        assertEquals(user.getId(), response.assigneeId());
+    }
+
     @Test
     void assignsTaskAndSavesOutboxEvent() {
         AtomicReference<OutboxEvent> savedOutboxEvent = new AtomicReference<>();
@@ -90,12 +114,19 @@ class TaskServiceTest {
                 taskRepository(task),
                 userRepository(user),
                 outboxEventRepository(savedOutboxEvent),
-                new JsonHelper(new ObjectMapper())
+                new JsonHelper(new ObjectMapper()),
+                TASK_MAPPER
         );
     }
 
     private static TaskRepository taskRepository(Task task) {
         return repositoryProxy(TaskRepository.class, invocation -> {
+            if (invocation.method().getName().equals("findByIdWithProjectAndAssignee")) {
+                UUID taskId = (UUID) invocation.arguments()[0];
+                return task.getId().equals(taskId)
+                        ? Optional.of(task)
+                        : Optional.empty();
+            }
             if (invocation.method().getName().equals("findById")) {
                 UUID taskId = (UUID) invocation.arguments()[0];
                 return task.getId().equals(taskId)

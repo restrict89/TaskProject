@@ -189,4 +189,54 @@ class TaskRepositoryTest {
         }
     }
 
+    @Test
+    void findByProjectIdWithProjectAndAssigneeReturnsOnlyProjectTasks() {
+        User owner = new User("Alice", "alice@example.com");
+        User assignee = new User("Kate", "kate@example.com");
+        Project project = owner.createProject("Alice project");
+        Task secondTask = project.addTask("Second task", "");
+        secondTask.assignTo(assignee);
+        Task firstTask = project.addTask("First task", "");
+        firstTask.assignTo(assignee);
+
+        User otherOwner = new User("Bob", "bob@example.com");
+        Project otherProject = otherOwner.createProject("Bob project");
+        otherProject.addTask("Other task", "");
+
+        try (SessionFactory sessionFactory = HibernateTestSupport.sessionFactory()) {
+            try (EntityManager entityManager = sessionFactory.createEntityManager()) {
+                EntityTransaction transaction = entityManager.getTransaction();
+                transaction.begin();
+                entityManager.persist(owner);
+                entityManager.persist(assignee);
+                entityManager.persist(otherOwner);
+                entityManager.persist(project);
+                entityManager.persist(otherProject);
+                transaction.commit();
+
+                TaskRepository taskRepository = new JpaRepositoryFactory(entityManager)
+                        .getRepository(TaskRepository.class);
+
+                List<Task> tasks = taskRepository.findByProjectIdWithProjectAndAssignee(project.getId());
+
+                assertEquals(2, tasks.size());
+                assertEquals(
+                        List.of(firstTask.getTitle(), secondTask.getTitle()),
+                        tasks.stream()
+                                .map(Task::getTitle)
+                                .toList()
+                );
+
+                for (Task task : tasks) {
+                    assertTrue(Hibernate.isInitialized(task.getProject()));
+                    assertEquals(project.getId(), task.getProject().getId());
+
+                    assertNotNull(task.getAssignee());
+                    assertTrue(Hibernate.isInitialized(task.getAssignee()));
+                    assertEquals(assignee.getId(), task.getAssignee().getId());
+                }
+            }
+        }
+    }
+
 }

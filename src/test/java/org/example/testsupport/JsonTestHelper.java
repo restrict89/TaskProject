@@ -35,6 +35,17 @@ public final class JsonTestHelper {
         }
     }
 
+    public static JsonNode parseJson(String json) {
+        try {
+            return OBJECT_MAPPER.readTree(json);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException(
+                    "Failed to parse JSON",
+                    exception
+            );
+        }
+    }
+
     public static String toJson(JsonNode request) {
         try {
             return OBJECT_MAPPER.writeValueAsString(request);

@@ -5,14 +5,19 @@ import jakarta.persistence.EntityTransaction;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.User;
+import org.example.dto.request.CreateTaskRequest;
+import org.example.dto.response.TaskResponse;
+import org.example.mapper.TaskMapper;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.example.testsupport.HibernateTestSupport;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -27,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectServiceTest {
+    private static final TaskMapper TASK_MAPPER = Mappers.getMapper(TaskMapper.class);
+
     @Test
     void createProjectCreatesProjectForOwnerAndSavesIt() {
         User owner = new User("Alice", "alice@example.com");
@@ -34,7 +41,8 @@ class ProjectServiceTest {
         ProjectService projectService = new ProjectService(
                 projectRepository(savedProject),
                 userRepository(owner),
-                unusedTaskRepository()
+                unusedTaskRepository(),
+                TASK_MAPPER
         );
 
         UUID projectId = projectService.createProject(owner.getId(), "Task tracker");
@@ -53,7 +61,8 @@ class ProjectServiceTest {
         ProjectService projectService = new ProjectService(
                 projectRepository(project, savedProject),
                 userRepository(owner),
-                unusedTaskRepository()
+                unusedTaskRepository(),
+                TASK_MAPPER
         );
 
         UUID taskId = projectService.addTask(
@@ -73,6 +82,87 @@ class ProjectServiceTest {
     }
 
     @Test
+    void createTaskAddsTaskToProjectAndReturnsTaskResponse() {
+        User owner = new User("Alice", "alice@example.com");
+        Project project = owner.createProject("Task tracker");
+        AtomicReference<Project> savedProject = new AtomicReference<>();
+        ProjectService projectService = new ProjectService(
+                projectRepository(project, savedProject),
+                userRepository(owner),
+                unusedTaskRepository(),
+                TASK_MAPPER
+        );
+
+        TaskResponse response = projectService.createTask(
+                project.getId(),
+                new CreateTaskRequest(
+                        "Create REST endpoint",
+                        "Return created task response"
+                )
+        );
+
+        assertTrue(savedProject.get() == null, "createTask must not save project directly");
+        assertEquals(1, project.getTasks().size());
+
+        Task task = project.getTasks().getFirst();
+        assertEquals(task.getId(), response.id());
+        assertEquals("Create REST endpoint", response.title());
+        assertEquals("Return created task response", response.description());
+        assertEquals(task.getStatus(), response.status());
+        assertEquals(project.getId(), response.projectId());
+        assertNull(response.assigneeId());
+    }
+
+    @Test
+    void getProjectTasksReturnsTaskResponses() {
+        User owner = new User("Alice", "alice@example.com");
+        User assignee = new User("Kate", "kate@example.com");
+        Project project = owner.createProject("Task tracker");
+        Task firstTask = project.addTask("First task", "First description");
+        firstTask.assignTo(assignee);
+        Task secondTask = project.addTask("Second task", "Second description");
+        AtomicReference<Project> savedProject = new AtomicReference<>();
+        ProjectService projectService = new ProjectService(
+                projectRepository(project, savedProject),
+                userRepository(owner),
+                taskRepository(List.of(firstTask, secondTask)),
+                TASK_MAPPER
+        );
+
+        List<TaskResponse> responses = projectService.getProjectTasks(project.getId());
+
+        assertEquals(2, responses.size());
+        assertEquals(firstTask.getId(), responses.get(0).id());
+        assertEquals("First task", responses.get(0).title());
+        assertEquals("First description", responses.get(0).description());
+        assertEquals(project.getId(), responses.get(0).projectId());
+        assertEquals(assignee.getId(), responses.get(0).assigneeId());
+
+        assertEquals(secondTask.getId(), responses.get(1).id());
+        assertEquals("Second task", responses.get(1).title());
+        assertEquals("Second description", responses.get(1).description());
+        assertEquals(project.getId(), responses.get(1).projectId());
+        assertNull(responses.get(1).assigneeId());
+    }
+
+    @Test
+    void getProjectTasksReturnsEmptyListWhenProjectHasNoTasks() {
+        User owner = new User("Alice", "alice@example.com");
+        Project project = owner.createProject("Task tracker");
+        AtomicReference<Project> savedProject = new AtomicReference<>();
+        ProjectService projectService = new ProjectService(
+                projectRepository(project, savedProject),
+                userRepository(owner),
+                taskRepository(List.of()),
+                TASK_MAPPER
+        );
+
+        List<TaskResponse> responses = projectService.getProjectTasks(project.getId());
+
+        assertTrue(responses.isEmpty());
+    }
+
+    @Test
     void removeTaskRemovesTaskFromProjectWithoutSavingProject() {
         User owner = new User("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
@@ -81,7 +171,8 @@ class ProjectServiceTest {
         ProjectService projectService = new ProjectService(
                 projectRepository(project, savedProject),
                 userRepository(owner),
-                taskRepository(task)
+                taskRepository(task),
+                TASK_MAPPER
         );
 
         projectService.removeTask(project.getId(), task.getId());
@@ -107,7 +198,8 @@ class ProjectServiceTest {
                 ProjectService projectService = new ProjectService(
                         new JpaRepositoryFactory(entityManager).getRepository(ProjectRepository.class),
                         new JpaRepositoryFactory(entityManager).getRepository(UserRepository.class),
-                        new JpaRepositoryFactory(entityManager).getRepository(TaskRepository.class)
+                        new JpaRepositoryFactory(entityManager).getRepository(TaskRepository.class),
+                        TASK_MAPPER
                 );
 
                 projectService.removeTask(project.getId(), removedTask.getId());
@@ -145,6 +237,10 @@ class ProjectServiceTest {
                         ? Optional.of(project)
                         : Optional.empty();
             }
+            if (methodName.equals("existsById")) {
+                UUID projectId = (UUID) invocation.arguments()[0];
+                return project != null && project.getId().equals(projectId);
+            }
             if (methodName.equals("save")) {
                 savedProject.set((Project) invocation.arguments()[0]);
                 return savedProject.get();
@@ -154,13 +250,23 @@ class ProjectServiceTest {
     }
 
     private static TaskRepository taskRepository(Task task) {
+        return taskRepository(List.of(task));
+    }
+
+    private static TaskRepository taskRepository(List<Task> tasks) {
         return repositoryProxy(TaskRepository.class, invocation -> {
             String methodName = invocation.method().getName();
             if (methodName.equals("findById")) {
                 UUID taskId = (UUID) invocation.arguments()[0];
-                return task.getId().equals(taskId)
-                        ? Optional.of(task)
-                        : Optional.empty();
+                return tasks.stream()
+                        .filter(task -> task.getId().equals(taskId))
+                        .findFirst();
+            }
+            if (methodName.equals("findByProjectIdWithProjectAndAssignee")) {
+                UUID projectId = (UUID) invocation.arguments()[0];
+                return tasks.stream()
+                        .filter(task -> task.getProject().getId().equals(projectId))
+                        .toList();
             }
             if (methodName.equals("save") || methodName.equals("delete")) {
                 throw new AssertionError("removeTask must not call " + methodName + "()");

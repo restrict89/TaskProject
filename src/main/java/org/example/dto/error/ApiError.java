@@ -1,4 +1,6 @@
-package org.example.dto;
+package org.example.dto.error;
+
+import org.example.dto.response.FieldErrorResponse;
 
 import java.time.Instant;
 import java.util.List;

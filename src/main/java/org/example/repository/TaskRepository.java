@@ -4,15 +4,37 @@ import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.dto.TaskSummary;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface TaskRepository extends JpaRepository<Task, UUID> {
+
+    @Query("""
+            SELECT t
+            FROM Task t
+            JOIN FETCH t.project
+            LEFT JOIN FETCH t.assignee
+            WHERE t.id = :taskId
+            """)
+    Optional<Task> findByIdWithProjectAndAssignee(@Param("taskId") UUID taskId);
+
+    @Query("""
+            SELECT t
+            FROM Task t
+            JOIN FETCH t.project p
+            LEFT JOIN FETCH t.assignee
+            WHERE p.id = :projectId
+            ORDER BY t.title ASC
+            """)
+    List<Task> findByProjectIdWithProjectAndAssignee(@Param("projectId") UUID projectId);
 
     List<Task> findByAssignee(User assignee);
 
@@ -41,6 +63,9 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 
     @EntityGraph(attributePaths = {"project", "assignee"})
     List<Task> findByStatus(TaskStatus status);
+
+    @EntityGraph(attributePaths = {"project", "assignee"})
+    Page<Task> findByProjectId(UUID projectId, Pageable pageable);
 
     @Query("""
             SELECT new org.example.dto.TaskSummary(

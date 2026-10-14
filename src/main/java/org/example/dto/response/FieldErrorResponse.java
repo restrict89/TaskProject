@@ -1,4 +1,4 @@
-package org.example.dto;
+package org.example.dto.response;
 
 public record FieldErrorResponse(
         String field,
