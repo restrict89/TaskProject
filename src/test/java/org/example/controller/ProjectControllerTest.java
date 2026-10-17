@@ -1,6 +1,7 @@
 package org.example.controller;
 
 import org.example.application.ProjectService;
+import org.example.domain.TaskPriority;
 import org.example.domain.TaskStatus;
 import org.example.dto.request.CreateTaskRequest;
 import org.example.dto.response.TaskResponse;
@@ -112,7 +113,7 @@ class ProjectControllerTest {
 
         when(projectService.createTask(
                 eq(projectId),
-                eq(new CreateTaskRequest("Implement REST API", "Add task endpoints"))
+                eq(new CreateTaskRequest("Implement REST API", "Add task endpoints", TaskPriority.MEDIUM))
         )).thenReturn(response);
 
         mockMvc.perform(post(CREATE_TASK_URL, projectId)
@@ -129,7 +130,7 @@ class ProjectControllerTest {
 
         verify(projectService).createTask(
                 projectId,
-                new CreateTaskRequest("Implement REST API", "Add task endpoints")
+                new CreateTaskRequest("Implement REST API", "Add task endpoints", TaskPriority.MEDIUM)
         );
     }
 
@@ -151,11 +152,31 @@ class ProjectControllerTest {
     }
 
     @Test
+    void shouldReturn400WithAllowedValuesWhenPriorityIsInvalid() throws Exception {
+        UUID projectId = UUID.randomUUID();
+
+        mockMvc.perform(post(CREATE_TASK_URL, projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Implement REST API","priority":"URGENT"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Invalid request body"))
+                .andExpect(jsonPath("$.errors[0].field").value("priority"))
+                .andExpect(jsonPath("$.errors[0].message").value("must be one of: LOW, MEDIUM, HIGH"))
+                .andExpect(jsonPath("$.timestamp").exists());
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
     void shouldReturn404WhenProjectDoesNotExist() throws Exception {
         UUID projectId = UUID.randomUUID();
         CreateTaskRequest request = new CreateTaskRequest(
                 "Implement REST API",
-                "Add task endpoints"
+                "Add task endpoints",
+                TaskPriority.MEDIUM
         );
 
         doThrow(new ProjectNotFoundException(projectId))

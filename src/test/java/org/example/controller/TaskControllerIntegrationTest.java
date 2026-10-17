@@ -3,6 +3,7 @@ package org.example.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.example.domain.Project;
 import org.example.domain.Task;
+import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
@@ -32,7 +33,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "outbox.scheduler.enabled=false"
+)
 @Testcontainers
 class TaskControllerIntegrationTest {
     private static final String GET_TASK_PATH = "/api/tasks/";
@@ -147,9 +151,78 @@ class TaskControllerIntegrationTest {
         assertFalse(body.get("errors").elements().hasNext());
     }
 
+    @Test
+    void shouldReturnConflictWhenCompletingTodoTask() throws Exception {
+        UUID taskId = transactionTemplate.execute(status -> {
+            User owner = new User("Anna", "anna@example.com");
+            userRepository.save(owner);
+
+            Project project = owner.createProject("Backend");
+            Task task = project.addTask("Implement REST API", "Add task endpoints");
+            projectRepository.save(project);
+
+            return task.getId();
+        });
+
+        HttpResponse<String> response = completeTask(taskId);
+        JsonNode body = parseJson(response.body());
+
+        assertEquals(409, response.statusCode());
+        assertEquals(409, body.get("status").asInt());
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task task = taskRepository.findById(taskId).orElseThrow();
+
+            assertEquals(TaskStatus.TODO, task.getStatus());
+            assertTrue(outboxEventRepository.findTaskCompletedEvents(taskId.toString()).isEmpty());
+        });
+    }
+
+    @Test
+    void shouldNotCreateDuplicateOutboxEventWhenCompletingTaskTwice() throws Exception {
+        UUID taskId = transactionTemplate.execute(status -> {
+            User owner = new User("Anna", "anna@example.com");
+            userRepository.save(owner);
+
+            User assignee = new User("Kate", "kate@example.com");
+            userRepository.save(assignee);
+
+            Project project = owner.createProject("Backend");
+            Task task = project.addTask("Implement REST API", "Add task endpoints");
+            task.assignTo(assignee);
+            task.startProgress();
+            projectRepository.save(project);
+
+            return task.getId();
+        });
+
+        HttpResponse<String> firstResponse = completeTask(taskId);
+        HttpResponse<String> secondResponse = completeTask(taskId);
+
+        assertEquals(204, firstResponse.statusCode());
+        assertEquals(204, secondResponse.statusCode());
+        assertEquals("", firstResponse.body());
+        assertEquals("", secondResponse.body());
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task task = taskRepository.findById(taskId).orElseThrow();
+
+            assertEquals(TaskStatus.DONE, task.getStatus());
+            assertEquals(1, outboxEventRepository.findTaskCompletedEvents(taskId.toString()).size());
+        });
+    }
+
     private HttpResponse<String> getTask(UUID taskId) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(taskUri(taskId))
                 .GET()
+                .build();
+
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> completeTask(UUID taskId) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(taskUri(taskId) + "/complete"))
+                .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
 
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());

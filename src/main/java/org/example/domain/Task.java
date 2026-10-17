@@ -1,6 +1,7 @@
 package org.example.domain;
 
 import jakarta.persistence.*;
+import org.example.exception.InvalidTaskStateException;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -92,7 +93,7 @@ public class Task {
             status = requiredStatus;
             return;
         }
-        throw new IllegalStateException("Cannot change task status from " + status + " to " + requiredStatus);
+        throw new InvalidTaskStateException("Cannot change task status from " + status + " to " + requiredStatus);
     }
 
     public void assignTo(User assignee) {

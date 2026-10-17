@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
+import org.example.domain.TaskPriority;
 import org.example.domain.User;
 import org.example.dto.request.CreateTaskRequest;
 import org.example.dto.response.TaskResponse;
@@ -93,7 +94,8 @@ public class ProjectServiceIntegrationTest {
                 projectId,
                 new CreateTaskRequest(
                         "Implement REST API",
-                        "Add task endpoints"
+                        "Add task endpoints",
+                        TaskPriority.MEDIUM
                 )
         );
 

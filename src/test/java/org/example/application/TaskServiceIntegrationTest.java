@@ -5,7 +5,11 @@ import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
+import org.example.exception.InvalidTaskStateException;
+import org.example.exception.TaskNotFoundException;
+import org.example.helper.JsonHelper;
 import org.example.notification.NotificationService;
+import org.example.notification.TaskCompletedEvent;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -21,22 +26,33 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.example.testsupport.JpaTestSupport.flushAndClear;
 import static org.example.testsupport.JsonTestHelper.readPayload;
+import static org.example.outbox.OutboxEventType.TASK_COMPLETED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 
-@SpringBootTest
+@SpringBootTest(properties = "outbox.scheduler.enabled=false")
 @Testcontainers
 public class TaskServiceIntegrationTest {
 
@@ -62,6 +78,9 @@ public class TaskServiceIntegrationTest {
 
     @Autowired
     private OutboxEventRepository outboxEventRepository;
+
+    @Autowired
+    private JsonHelper jsonHelper;
 
     @Autowired
     private EntityManager entityManager;
@@ -336,7 +355,7 @@ public class TaskServiceIntegrationTest {
         flushAndClear(entityManager);
 
         assertThrows(
-                IllegalStateException.class,
+                InvalidTaskStateException.class,
                 () -> taskService.complete(taskId)
         );
 
@@ -346,6 +365,98 @@ public class TaskServiceIntegrationTest {
                 .orElseThrow();
 
         assertEquals(TaskStatus.TODO, foundTask.getStatus());
+    }
+
+    @Test
+    void shouldThrowWhenCompletingMissingTask() {
+        UUID taskId = UUID.randomUUID();
+
+        assertThrows(TaskNotFoundException.class, () -> taskService.complete(taskId));
+    }
+
+    @Test
+    void shouldRejectConcurrentTaskCompletionWithOptimisticLocking() throws Exception {
+        CompletedTaskIds ids = transactionTemplate.execute(status -> {
+            User owner = new User("Concurrent Owner", "concurrent-owner@example.com");
+            userRepository.save(owner);
+
+            User assignee = new User("Concurrent Assignee", "concurrent-assignee@example.com");
+            userRepository.save(assignee);
+
+            Project project = owner.createProject("Backend");
+            Task task = project.addTask("Complete concurrently", "Check optimistic locking");
+            task.assignTo(assignee);
+            task.startProgress();
+            projectRepository.save(project);
+
+            return new CompletedTaskIds(task.getId(), assignee.getId());
+        });
+
+        CountDownLatch bothLoaded = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Callable<Void> completeTask = () -> {
+            transactionTemplate.executeWithoutResult(status -> {
+                Task task = taskRepository.findById(ids.taskId()).orElseThrow();
+                assertEquals(TaskStatus.IN_PROGRESS, task.getStatus());
+                bothLoaded.countDown();
+                await(release);
+
+                task.complete();
+                outboxEventRepository.save(new OutboxEvent(
+                        TASK_COMPLETED.name(),
+                        jsonHelper.toJson(new TaskCompletedEvent(task.getId(), ids.assigneeId()))
+                ));
+                taskRepository.flush();
+            });
+            return null;
+        };
+
+        Future<Void> first = executor.submit(completeTask);
+        Future<Void> second = executor.submit(completeTask);
+
+        try {
+            assertTrue(bothLoaded.await(30, TimeUnit.SECONDS), "Both transactions must load the task");
+            release.countDown();
+
+            int successes = 0;
+            List<Throwable> failures = new ArrayList<>();
+            for (Future<Void> result : List.of(first, second)) {
+                try {
+                    result.get(30, TimeUnit.SECONDS);
+                    successes++;
+                } catch (ExecutionException exception) {
+                    failures.add(exception.getCause());
+                }
+            }
+
+            assertEquals(1, successes);
+            assertEquals(1, failures.size());
+            assertInstanceOf(OptimisticLockingFailureException.class, failures.getFirst());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+        }
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Task task = taskRepository.findById(ids.taskId()).orElseThrow();
+
+            assertEquals(TaskStatus.DONE, task.getStatus());
+            assertEquals(1, outboxEventRepository.findTaskCompletedEvents(ids.taskId().toString()).size());
+        });
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting for concurrent transaction");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for concurrent transaction", exception);
+        }
     }
 
     @Test

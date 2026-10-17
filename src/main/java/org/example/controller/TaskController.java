@@ -5,12 +5,7 @@ import org.example.application.TaskService;
 import org.example.dto.request.AssignTaskRequest;
 import org.example.dto.response.TaskResponse;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
@@ -35,6 +30,14 @@ public class TaskController {
             @Valid @RequestBody AssignTaskRequest request
     ) {
         taskService.assign(taskId, request.userId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{taskId}/complete")
+    public ResponseEntity<Void> completeTask(
+            @PathVariable UUID taskId
+    ) {
+        taskService.complete(taskId);
         return ResponseEntity.noContent().build();
     }
 }

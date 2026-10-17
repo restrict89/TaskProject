@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
 import org.example.domain.Project;
 import org.example.domain.Task;
+import org.example.domain.TaskPriority;
 import org.example.domain.User;
 import org.example.dto.request.CreateTaskRequest;
 import org.example.dto.response.TaskResponse;
@@ -97,7 +98,8 @@ class ProjectServiceTest {
                 project.getId(),
                 new CreateTaskRequest(
                         "Create REST endpoint",
-                        "Return created task response"
+                        "Return created task response",
+                        TaskPriority.MEDIUM
                 )
         );
 

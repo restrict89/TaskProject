@@ -1,5 +1,9 @@
 package org.example.controller;
 
+import org.example.exception.InvalidTaskStateException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.InvalidFormatException;
 import org.example.dto.error.ApiError;
 import org.example.dto.response.FieldErrorResponse;
 import org.example.exception.ProjectNotFoundException;
@@ -14,7 +18,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -34,6 +41,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
+    @ExceptionHandler(InvalidTaskStateException.class)
+    public ResponseEntity<ApiError> handleInvalidTaskState(InvalidTaskStateException exception) {
+        return error(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> handleMethodArgumentNotValid(
             MethodArgumentNotValidException exception
@@ -47,9 +59,43 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "Validation failed", errors);
     }
 
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handleOptimisticLocking(
+            ObjectOptimisticLockingFailureException exception
+    ) {
+        return error(HttpStatus.CONFLICT,
+                "Object was modified by another transaction",
+                List.of()
+        );
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiError> handleHttpMessageNotReadable() {
-        return error(HttpStatus.BAD_REQUEST, "Malformed or invalid JSON request");
+    public ResponseEntity<ApiError> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException exception) {
+        Throwable cause = exception.getMostSpecificCause();
+        if (cause instanceof InvalidFormatException invalidFormat
+                && invalidFormat.getTargetType().isEnum()) {
+            String field = invalidFormat.getPath().stream()
+                    .map(JacksonException.Reference::getPropertyName)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.joining("."));
+            String allowedValues = Arrays.stream(invalidFormat.getTargetType().getEnumConstants())
+                    .map(value -> ((Enum<?>) value).name())
+                    .collect(Collectors.joining(", "));
+
+            return error(HttpStatus.BAD_REQUEST, "Invalid request body", List.of(
+                    new FieldErrorResponse(
+                            field.isEmpty() ? "request" : field,
+                            "must be one of: " + allowedValues
+                    )
+            ));
+        }
+
+        return error(
+                HttpStatus.BAD_REQUEST,
+                "Malformed or invalid JSON request",
+                List.of()
+        );
     }
 
     private FieldErrorResponse fieldErrorResponse(FieldError fieldError) {

@@ -1,5 +1,6 @@
 package org.example.domain;
 
+import org.example.exception.InvalidTaskStateException;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
@@ -54,7 +55,7 @@ class DomainModelTest {
         User owner = new User("Alice", "alice@example.com");
         Task task = owner.createProject("Task tracker").addTask("Create domain model", "");
 
-        assertThrows(IllegalStateException.class, task::complete);
+        assertThrows(InvalidTaskStateException.class, task::complete);
         assertEquals(TaskStatus.TODO, task.getStatus());
     }
 

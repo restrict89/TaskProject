@@ -1,4 +1,5 @@
 {
   "title": "Implement REST API",
-  "description": "Add task endpoints"
+  "description": "Add task endpoints",
+  "priority": "MEDIUM"
 }

@@ -18,4 +18,12 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
               AND payload ->> 'taskId' = :taskId
             """, nativeQuery = true)
     List<OutboxEvent> findTaskAssignedEvents(@Param("taskId") String taskId);
+
+    @Query(value = """
+            SELECT *
+            FROM outbox_events
+            WHERE event_type = 'TASK_COMPLETED'
+              AND payload ->> 'taskId' = :taskId
+            """, nativeQuery = true)
+    List<OutboxEvent> findTaskCompletedEvents(@Param("taskId") String taskId);
 }

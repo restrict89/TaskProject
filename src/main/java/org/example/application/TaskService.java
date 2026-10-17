@@ -1,5 +1,6 @@
 package org.example.application;
 
+import org.example.domain.TaskStatus;
 import org.example.helper.JsonHelper;
 import org.example.domain.OutboxEvent;
 import org.example.domain.Task;
@@ -99,6 +100,10 @@ public class TaskService {
 
         Task task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new TaskNotFoundException(taskId));
+
+        if (task.getStatus() == TaskStatus.DONE) {
+            return;
+        }
 
         task.complete();
 
