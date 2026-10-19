@@ -7,6 +7,11 @@ public class FakeNotificationService implements NotificationService {
     private Notification lastNotification;
 
     @Override
+    public void send(User user) {
+        lastNotification = new Notification("general", null, user);
+    }
+
+    @Override
     public void notifyTaskAssigned(Task task, User user) {
         lastNotification = new Notification("assigned", task, user);
     }

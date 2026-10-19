@@ -7,6 +7,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class EmailNotificationService implements NotificationService {
     @Override
+    public void send(User user) {
+        send(user.getEmail(), "Notification");
+    }
+
+    @Override
     public void notifyTaskAssigned(Task task, User user) {
         send(user.getEmail(), "Task assigned: " + task.getTitle());
     }
