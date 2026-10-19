@@ -113,4 +113,12 @@ public class TaskService {
             outboxEventRepository.save(new OutboxEvent(TASK_COMPLETED.name(), payload));
         }
     }
+
+    @Transactional
+    public void completeTask(UUID taskId) {
+        Task task = taskRepository.findByIdForUpdate(taskId)
+                .orElseThrow();
+
+        task.complete();
+    }
 }

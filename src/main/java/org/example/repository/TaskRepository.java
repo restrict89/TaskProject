@@ -1,5 +1,6 @@
 package org.example.repository;
 
+import jakarta.persistence.LockModeType;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
@@ -8,6 +9,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -76,4 +78,8 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
             LEFT JOIN t.assignee a
             """)
     List<TaskSummary> findTaskSummaries();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Task t WHERE t.id = :id")
+    Optional<Task> findByIdForUpdate(@Param("id") UUID id);
 }

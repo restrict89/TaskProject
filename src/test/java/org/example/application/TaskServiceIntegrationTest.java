@@ -14,6 +14,7 @@ import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
+import org.hibernate.Session;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,8 +27,13 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -446,6 +452,75 @@ public class TaskServiceIntegrationTest {
             assertEquals(TaskStatus.DONE, task.getStatus());
             assertEquals(1, outboxEventRepository.findTaskCompletedEvents(ids.taskId().toString()).size());
         });
+    }
+
+    @Test
+    void shouldFailCompleteTaskWithLockNotAvailableWhenTaskIsLocked() throws Exception {
+        // Commit the fixture before either competing transaction starts.
+        UUID taskId = transactionTemplate.execute(status -> {
+            User owner = new User("Lock Owner", "lock-owner-" + UUID.randomUUID() + "@example.com");
+            userRepository.save(owner);
+
+            Project project = owner.createProject("Lock conflict");
+            Task task = project.addTask("Complete locked task", "Check PostgreSQL lock timeout");
+            task.startProgress();
+            projectRepository.save(project);
+            return task.getId();
+        });
+
+        CountDownLatch lockAcquired = new CountDownLatch(1);
+        CountDownLatch releaseLock = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Future<?> first = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+            taskRepository.findByIdForUpdate(taskId).orElseThrow();
+            lockAcquired.countDown();
+            await(releaseLock);
+        }));
+
+        try {
+            assertTrue(lockAcquired.await(10, TimeUnit.SECONDS), "T1 must acquire the task lock");
+
+            Future<?> second = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                entityManager.unwrap(Session.class).doWork(connection -> {
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute("SET LOCAL lock_timeout = '500ms'");
+                    }
+                });
+                taskService.completeTask(taskId);
+            }));
+
+            // The deadline is only a safety guard; success requires a PostgreSQL error.
+            ExecutionException failure = assertThrows(
+                    ExecutionException.class,
+                    () -> second.get(10, TimeUnit.SECONDS)
+            );
+            SQLException sqlException = findSqlException(failure);
+            assertEquals("55P03", sqlException.getSQLState(), "Expected PostgreSQL lock_not_available");
+        } finally {
+            releaseLock.countDown();
+            try {
+                first.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+                assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "Transactions must finish");
+            }
+        }
+
+        transactionTemplate.executeWithoutResult(status -> assertEquals(
+                TaskStatus.IN_PROGRESS,
+                taskRepository.findById(taskId).orElseThrow().getStatus()
+        ));
+    }
+
+    private static SQLException findSqlException(Throwable failure) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+            if (cause instanceof SQLException sqlException) {
+                return sqlException;
+            }
+        }
+        throw new AssertionError("Expected SQLException in the cause chain", failure);
     }
 
     private static void await(CountDownLatch latch) {
