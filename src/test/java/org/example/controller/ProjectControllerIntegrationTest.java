@@ -1,6 +1,10 @@
 package org.example.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.TaskStatus;
@@ -26,6 +30,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.example.testsupport.JsonTestHelper.parseJson;
 import static org.example.testsupport.JsonTestHelper.readJson;
@@ -35,7 +44,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "outbox.scheduler.enabled=false",
+        "spring.jpa.open-in-view=false",
+        "spring.jpa.properties.hibernate.generate_statistics=true",
+        "spring.jpa.properties.hibernate.query.fail_on_pagination_over_collection_fetch=true",
+        "spring.jpa.properties.hibernate.session_factory.statement_inspector="
+                + "org.example.controller.ProjectControllerIntegrationTest$SqlCapture"
+})
 @Testcontainers
 class ProjectControllerIntegrationTest {
     private static final String CREATE_TASK_PATH_PREFIX = "/api/projects/";
@@ -72,6 +88,9 @@ class ProjectControllerIntegrationTest {
     @Autowired
     private TransactionTemplate transactionTemplate;
 
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
+
     @BeforeEach
     void cleanDatabase() {
         transactionTemplate.executeWithoutResult(status -> {
@@ -80,6 +99,152 @@ class ProjectControllerIntegrationTest {
             projectRepository.deleteAllInBatch();
             userRepository.deleteAllInBatch();
         });
+    }
+
+    @Test
+    void shouldPageProjectsWithAllTasksWithoutNPlusOne() throws Exception {
+        List<ProjectPageFixture> expected = transactionTemplate.execute(status -> {
+            User owner = userRepository.save(new User("Owner", "page-owner@example.com"));
+            User assignee = userRepository.save(new User("Assignee", "page-assignee@example.com"));
+            List<ProjectPageFixture> projects = new ArrayList<>();
+            int[] taskCounts = {0, 4, 3, 2, 5};
+            for (int i = 0; i < taskCounts.length; i++) {
+                Project project = owner.createProject("Project " + i);
+                Set<UUID> taskIds = new HashSet<>();
+                for (int j = 0; j < taskCounts[i]; j++) {
+                    Task task = project.addTask("Task " + j, "Description " + j);
+                    task.assignTo(assignee);
+                    taskIds.add(task.getId());
+                }
+                projectRepository.save(project);
+                projects.add(new ProjectPageFixture(project.getId(), project.getName(), taskIds, assignee.getId()));
+            }
+            return projects;
+        });
+
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        for (int page = 0; page < 3; page++) {
+            statistics.clear();
+            HttpResponse<String> response = getProjects("page=" + page + "&size=2&sort=name,asc");
+            assertEquals(200, response.statusCode(), response.body());
+            // ID page + count (optional on a partial last page) + one collection fetch.
+            long statements = statistics.getPrepareStatementCount();
+            assertTrue(statements <= 3, "Expected at most 3 SQL statements, got " + statements);
+            if (page < 2) {
+                assertEquals(3, statements);
+            }
+            JsonNode body = parseJson(response.body());
+            assertEquals(5, body.get("totalElements").asInt());
+            assertEquals(3, body.get("totalPages").asInt());
+            assertEquals(page, body.get("number").asInt());
+            assertEquals(2, body.get("size").asInt());
+            JsonNode content = body.get("content");
+            assertEquals(page == 2 ? 1 : 2, content.size());
+            for (int i = 0; i < content.size(); i++) {
+                ProjectPageFixture project = expected.get(page * 2 + i);
+                JsonNode actual = content.get(i);
+                assertEquals(project.id().toString(), actual.get("id").asText());
+                assertEquals(project.name(), actual.get("name").asText());
+                JsonNode tasks = actual.get("tasks");
+                assertEquals(project.taskIds().size(), tasks.size());
+                Set<UUID> actualTaskIds = new HashSet<>();
+                for (JsonNode task : tasks) {
+                    actualTaskIds.add(UUID.fromString(task.get("id").asText()));
+                    assertEquals(project.id().toString(), task.get("projectId").asText());
+                    assertEquals(project.assigneeId().toString(), task.get("assigneeId").asText());
+                    assertEquals("TODO", task.get("status").asText());
+                }
+                assertEquals(project.taskIds(), actualTaskIds);
+            }
+        }
+
+        statistics.clear();
+        HttpResponse<String> response = getProjects("page=3&size=2");
+        assertEquals(200, response.statusCode());
+        JsonNode body = parseJson(response.body());
+        assertEquals(0, body.get("content").size());
+        assertEquals(5, body.get("totalElements").asInt());
+        assertEquals(2, statistics.getPrepareStatementCount(), "Empty page must skip the task fetch");
+    }
+
+    @Test
+    void shouldReturnEmptyProjectPage() throws Exception {
+        HttpResponse<String> response = getProjects("page=0&size=10");
+        assertEquals(200, response.statusCode());
+        JsonNode body = parseJson(response.body());
+        assertEquals(0, body.get("content").size());
+        assertEquals(0, body.get("totalElements").asInt());
+        assertEquals(10, body.get("size").asInt());
+    }
+
+    private HttpResponse<String> getProjects(String query) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(
+                URI.create("http://localhost:" + port + "/api/projects?" + query)).GET().build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private record ProjectPageFixture(UUID id, String name, Set<UUID> taskIds, UUID assigneeId) {
+    }
+
+    @Test
+    void shouldPageOnlyRequestedProjectTasksInDatabaseOrderedById() throws Exception {
+        UUID projectId = transactionTemplate.execute(status -> {
+            User owner = userRepository.save(new User("Owner", "task-page-owner@example.com"));
+            Project project = owner.createProject("Requested project");
+            for (int i = 0; i < 25; i++) {
+                project.addTask("Same title", "Task " + i);
+            }
+            projectRepository.save(project);
+            Project other = owner.createProject("Other project");
+            for (int i = 0; i < 5; i++) {
+                other.addTask("Same title", "Other task " + i);
+            }
+            projectRepository.save(other);
+            return project.getId();
+        });
+        List<String> expectedIds = transactionTemplate.execute(status ->
+                taskRepository.findAll().stream()
+                        .filter(task -> task.getProject().getId().equals(projectId))
+                        .map(task -> task.getId().toString())
+                        .sorted() // PostgreSQL UUID ordering is unsigned, unlike UUID.compareTo.
+                        .toList());
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+
+        for (int page = 0; page < 2; page++) {
+            SqlCapture.statements.clear();
+            statistics.clear();
+            HttpResponse<String> response = getProjectTasks(projectId, "page=" + page + "&size=20");
+            assertEquals(200, response.statusCode(), response.body());
+            JsonNode body = parseJson(response.body());
+            assertEquals(25, body.get("totalElements").asInt());
+            assertEquals(2, body.get("totalPages").asInt());
+            assertEquals(page, body.get("number").asInt());
+            assertEquals(20, body.get("size").asInt());
+            List<String> actualIds = new ArrayList<>();
+            for (JsonNode task : body.get("content")) {
+                actualIds.add(task.get("id").asText());
+                assertEquals(projectId.toString(), task.get("projectId").asText());
+            }
+            assertEquals(expectedIds.subList(page * 20, Math.min((page + 1) * 20, 25)), actualIds);
+            assertEquals(0, statistics.getCollectionLoadCount(), "Project.tasks must not be loaded");
+            String paginationClause = page == 0
+                    ? "fetch first ? rows only"
+                    : "offset ? rows fetch first ? rows only";
+            assertTrue(SqlCapture.statements.stream().anyMatch(sql ->
+                    sql.contains("from tasks ") && sql.contains("order by")
+                            && sql.contains(paginationClause)),
+                    "Task page must use SQL offset/fetch: " + SqlCapture.statements);
+        }
+    }
+
+    public static class SqlCapture implements StatementInspector {
+        static final List<String> statements = new CopyOnWriteArrayList<>();
+
+        @Override
+        public String inspect(String sql) {
+            statements.add(sql);
+            return sql;
+        }
     }
 
     @Test

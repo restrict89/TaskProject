@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import org.example.application.ProjectService;
 import org.example.dto.request.CreateTaskRequest;
 import org.example.dto.response.TaskResponse;
+import org.example.dto.response.ProjectResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -28,10 +29,17 @@ public class ProjectController {
         this.projectService = projectService;
     }
 
+    @GetMapping
+    public ResponseEntity<Page<ProjectResponse>> getProjects(
+            @PageableDefault(size = 10, sort = "name") Pageable pageable
+    ) {
+        return ResponseEntity.ok(projectService.getProjects(pageable));
+    }
+
     @GetMapping("/{projectId}/tasks")
     public ResponseEntity<Page<TaskResponse>> getProjectTasks(
             @PathVariable UUID projectId,
-            @PageableDefault(size = 20, sort = "title") Pageable pageable
+            @PageableDefault(size = 20, sort = "id") Pageable pageable
     ) {
         return ResponseEntity.ok(projectService.getProjectTasks(projectId, pageable));
     }

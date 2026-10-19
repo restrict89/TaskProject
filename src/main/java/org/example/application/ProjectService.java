@@ -5,6 +5,7 @@ import org.example.domain.Task;
 import org.example.domain.User;
 import org.example.dto.request.CreateTaskRequest;
 import org.example.dto.response.TaskResponse;
+import org.example.dto.response.ProjectResponse;
 import org.example.exception.ProjectNotFoundException;
 import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
@@ -13,13 +14,19 @@ import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class ProjectService {
@@ -47,6 +54,33 @@ public class ProjectService {
         this.taskMapper = Objects.requireNonNull(
                 taskMapper, "taskMapper"
         );
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProjectResponse> getProjects(Pageable pageable) {
+        Objects.requireNonNull(pageable, "pageable");
+        Sort sort = pageable.getSort();
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(Sort.by("id"));
+        }
+        Pageable orderedPageable = pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort)
+                : Pageable.unpaged(sort);
+        Page<UUID> ids = projectRepository.findProjectIds(orderedPageable);
+        if (ids.isEmpty()) {
+            return new PageImpl<>(List.of(), orderedPageable, ids.getTotalElements());
+        }
+
+        Map<UUID, Project> projects = projectRepository.findAllWithTasksByIdIn(ids.getContent())
+                .stream()
+                .collect(Collectors.toMap(Project::getId, Function.identity()));
+
+        // IN does not preserve order: build the response in the ID page's order.
+        return ids.map(id -> {
+            Project project = projects.get(id);
+            return new ProjectResponse(project.getId(), project.getName(),
+                    taskMapper.toResponseList(project.getTasks()));
+        });
     }
 
     @Transactional
@@ -113,7 +147,14 @@ public class ProjectService {
             throw new ProjectNotFoundException(projectId);
         }
 
-        Page<Task> tasks = taskRepository.findByProjectId(projectId, pageable);
+        Sort sort = pageable.getSort();
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(Sort.by("id"));
+        }
+        Pageable orderedPageable = pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort)
+                : Pageable.unpaged(sort);
+        Page<Task> tasks = taskRepository.findByProjectId(projectId, orderedPageable);
 
         return tasks.map(taskMapper::toResponse);
     }
