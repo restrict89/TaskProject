@@ -20,6 +20,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -96,6 +99,43 @@ public class TaskServiceIntegrationTest {
 
     @MockitoBean
     private NotificationService notificationService;
+
+    @Test
+    @Transactional
+    void shouldSearchTasksByStatusAndAssigneeWithPagination() {
+        User assignee = userRepository.save(new User("Search Assignee", "search-assignee@example.com"));
+        User otherAssignee = userRepository.save(new User("Other Assignee", "search-other@example.com"));
+        Project project = assignee.createProject("Search tasks");
+
+        Task first = project.addTask("Alpha", "First matching task");
+        first.assignTo(assignee);
+        first.startProgress();
+        Task second = project.addTask("Beta", "Second matching task");
+        second.assignTo(assignee);
+        second.startProgress();
+
+        Task wrongStatus = project.addTask("A different status", "Must be excluded");
+        wrongStatus.assignTo(assignee);
+        Task wrongAssignee = project.addTask("A different assignee", "Must be excluded");
+        wrongAssignee.assignTo(otherAssignee);
+        wrongAssignee.startProgress();
+        Task unassigned = project.addTask("An unassigned task", "Must be excluded");
+        unassigned.startProgress();
+        projectRepository.save(project);
+        flushAndClear(entityManager);
+
+        PageRequest pageable = PageRequest.of(1, 1, Sort.by("title"));
+        Page<Task> result = taskService.searchTasks(TaskStatus.IN_PROGRESS, assignee.getId(), pageable);
+
+        assertEquals(2, result.getTotalElements());
+        assertEquals(2, result.getTotalPages());
+        assertEquals(1, result.getNumber());
+        assertEquals(1, result.getSize());
+        assertEquals(List.of(second.getId()), result.getContent().stream().map(Task::getId).toList());
+        Task found = result.getContent().getFirst();
+        assertEquals(TaskStatus.IN_PROGRESS, found.getStatus());
+        assertEquals(assignee.getId(), found.getAssignee().getId());
+    }
 
     @Test
     @Transactional

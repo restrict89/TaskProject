@@ -7,17 +7,14 @@ import org.example.domain.User;
 import org.example.dto.TaskSummary;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface TaskRepository extends JpaRepository<Task, UUID> {
+public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificationExecutor<Task> {
 
     @Query("""
             SELECT t
@@ -82,4 +79,17 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Task t WHERE t.id = :id")
     Optional<Task> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query("""
+            SELECT t
+            FROM Task t
+            JOIN t.assignee u
+            WHERE t.project.id = :projectId
+              AND u.email = :email
+            """)
+    Page<Task> findTasksByProjectAndAssigneeEmail(
+            @Param("projectId") UUID projectId,
+            @Param("email") String email,
+            Pageable pageable
+    );
 }

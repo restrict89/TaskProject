@@ -14,6 +14,10 @@ import org.example.notification.TaskCompletedEvent;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
+import org.example.specification.TaskSpecifications;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +58,14 @@ public class TaskService {
         this.taskMapper = Objects.requireNonNull(
                 taskMapper, "taskMapper"
         );
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Task> searchTasks(TaskStatus status, UUID assigneeId, Pageable pageable) {
+        Specification<Task> specification = TaskSpecifications.hasStatus(status)
+                .and(TaskSpecifications.hasAssignee(assigneeId));
+
+        return taskRepository.findAll(specification, pageable);
     }
 
     @Transactional(readOnly = true)
