@@ -9,7 +9,7 @@ import org.example.exception.InvalidTaskStateException;
 import org.example.exception.TaskNotFoundException;
 import org.example.helper.JsonHelper;
 import org.example.notification.NotificationService;
-import org.example.notification.TaskCompletedEvent;
+import org.example.event.TaskCompletedEvent;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;

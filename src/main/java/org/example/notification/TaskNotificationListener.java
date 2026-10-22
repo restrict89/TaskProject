@@ -1,5 +1,8 @@
 package org.example.notification;
 
+import org.example.event.TaskAssignedEvent;
+import org.example.event.TaskCompletedEvent;
+
 import org.example.domain.Task;
 import org.example.domain.User;
 import org.example.exception.TaskNotFoundException;
