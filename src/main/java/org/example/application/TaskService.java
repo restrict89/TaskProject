@@ -1,5 +1,6 @@
 package org.example.application;
 
+import org.example.annotation.AuditAction;
 import org.example.domain.TaskStatus;
 import org.example.helper.JsonHelper;
 import org.example.domain.OutboxEvent;
@@ -97,6 +98,7 @@ public class TaskService {
     }
 
     @Transactional
+    @AuditAction(action = "TASK_STARTED")
     public void start(UUID taskId) {
         Objects.requireNonNull(taskId, "taskId");
 
@@ -107,6 +109,10 @@ public class TaskService {
     }
 
     @Transactional
+    @AuditAction(
+            action = "TASK_COMPLETED",
+            includeArguments = true
+    )
     public void complete(UUID taskId) {
         Objects.requireNonNull(taskId, "taskId");
 
