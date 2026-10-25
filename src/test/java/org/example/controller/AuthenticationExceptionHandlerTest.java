@@ -1,7 +1,6 @@
 package org.example.controller;
 
 import org.example.security.AuthService;
-import org.example.security.JwtService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
@@ -20,10 +19,9 @@ class AuthenticationExceptionHandlerTest {
     @ValueSource(strings = {"Unknown email: user@example.com", "Password does not match"})
     void shouldReturnSameUnauthorizedResponseWithoutInternalDetails(String internalMessage) throws Exception {
         AuthService authService = mock(AuthService.class);
-        JwtService jwtService = mock(JwtService.class);
         when(authService.login("user@example.com", "wrong-password"))
                 .thenThrow(new BadCredentialsException(internalMessage));
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new AuthController(authService, jwtService))
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new AuthController(authService))
                 .setControllerAdvice(new AuthenticationExceptionHandler())
                 .build();
 
@@ -38,6 +36,6 @@ class AuthenticationExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
                 .andExpect(jsonPath("$.message").value("Invalid email or password"));
 
-        verifyNoInteractions(jwtService);
+        verify(authService).login("user@example.com", "wrong-password");
     }
 }

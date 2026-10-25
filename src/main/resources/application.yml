@@ -19,3 +19,6 @@ logging:
   structured:
     format:
       console: ecs
+security:
+  refresh-token:
+    ttl: P7D

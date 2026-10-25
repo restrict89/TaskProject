@@ -1,5 +1,12 @@
 package org.example.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.domain.User;
+import org.example.dto.request.RefreshTokenRequest;
+import org.example.dto.request.LoginRequest;
+import org.example.repository.UserRepository;
+import org.springframework.http.MediaType;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.Test;
 import org.example.testsupport.TestRsaKeyConfig;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,10 +30,14 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
+import java.util.UUID;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.example.testsupport.UserTestSupport.testUser;
+import static org.example.testsupport.UserTestSupport.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,6 +61,97 @@ class SecurityIntegrationTest {
 
     @Autowired
     private JwtEncoder jwtEncoder;
+
+    @Autowired
+    private RefreshTokenService refreshTokenService;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Test
+    void shouldReturnTokenPairAfterSuccessfulLogin() throws Exception {
+        String email = "login-" + UUID.randomUUID() + "@example.com";
+        transactionTemplate.executeWithoutResult(status ->
+                userRepository.save(testUser("Alice", email)));
+
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest(email, PASSWORD))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andReturn();
+
+        var tokens = objectMapper.readTree(result.getResponse().getContentAsString());
+        mockMvc.perform(get("/api/admin/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.get("accessToken").asText()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RefreshTokenRequest(tokens.get("refreshToken").asText()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"));
+    }
+
+    @Test
+    void shouldRejectRefreshTokenAfterLogout() throws Exception {
+        String refreshToken = transactionTemplate.execute(status -> {
+            User user = userRepository.save(testUser(
+                    "Alice", "logout-" + UUID.randomUUID() + "@example.com"));
+            return refreshTokenService.create(user);
+        });
+        String requestBody = objectMapper.writeValueAsString(new RefreshTokenRequest(refreshToken));
+
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    void shouldRejectAlreadyRotatedRefreshToken() throws Exception {
+        String oldToken = transactionTemplate.execute(status -> {
+            User user = userRepository.save(testUser(
+                    "Alice", "rotation-" + UUID.randomUUID() + "@example.com"));
+            return refreshTokenService.create(user);
+        });
+        String requestBody = objectMapper.writeValueAsString(new RefreshTokenRequest(oldToken));
+
+        MvcResult result = mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+
+        String newToken = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("refreshToken").asText();
+        assertThat(newToken).isNotBlank().isNotEqualTo(oldToken);
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+    }
 
     @Test
     void shouldReturn401WhenJwtIsMissing() throws Exception {

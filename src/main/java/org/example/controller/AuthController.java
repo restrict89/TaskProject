@@ -1,10 +1,11 @@
 package org.example.controller;
 
+import jakarta.validation.Valid;
 import org.example.dto.request.LoginRequest;
-import org.example.dto.response.LoginResponse;
+import org.example.dto.request.RefreshTokenRequest;
+import org.example.dto.response.TokenPairResponse;
 import org.example.security.AuthService;
-import org.example.security.JwtService;
-import org.springframework.security.core.Authentication;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,17 +15,29 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/auth")
 public class AuthController {
     private final AuthService authService;
-    private final JwtService jwtService;
 
-    public AuthController(AuthService authService, JwtService jwtService) {
+    public AuthController(AuthService authService) {
         this.authService = authService;
-        this.jwtService = jwtService;
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request) {
-        Authentication authentication = authService.login(request.email(), request.password());
-        String accessToken = jwtService.generateToken(authentication);
-        return new LoginResponse(accessToken, "Bearer");
+    public TokenPairResponse login(@RequestBody LoginRequest request) {
+        return authService.login(request.email(), request.password());
+    }
+
+    @PostMapping("/refresh")
+    public TokenPairResponse refresh(
+            @Valid @RequestBody RefreshTokenRequest request
+    ) {
+        return authService.refresh(request.refreshToken());
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @Valid @RequestBody RefreshTokenRequest request
+    ) {
+        authService.revoke(request.refreshToken());
+
+        return ResponseEntity.noContent().build();
     }
 }
