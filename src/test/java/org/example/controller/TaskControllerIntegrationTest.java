@@ -179,7 +179,7 @@ class TaskControllerIntegrationTest {
     }
 
     @Test
-    void shouldNotCreateDuplicateOutboxEventWhenCompletingTaskTwice() throws Exception {
+    void shouldCompleteTaskIdempotentlyWithoutCompletionOutboxEvent() throws Exception {
         UUID taskId = transactionTemplate.execute(status -> {
             User owner = new User("Anna", "anna@example.com");
             userRepository.save(owner);
@@ -208,7 +208,7 @@ class TaskControllerIntegrationTest {
             Task task = taskRepository.findById(taskId).orElseThrow();
 
             assertEquals(TaskStatus.DONE, task.getStatus());
-            assertEquals(1, outboxEventRepository.findTaskCompletedEvents(taskId.toString()).size());
+            assertTrue(outboxEventRepository.findTaskCompletedEvents(taskId.toString()).isEmpty());
         });
     }
 

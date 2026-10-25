@@ -8,6 +8,7 @@ import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.dto.response.TaskResponse;
+import org.example.notification.AsyncNotificationDispatcher;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
 import org.example.mapper.TaskMapper;
@@ -23,6 +24,7 @@ import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.mock;
 
 class TaskServiceTest {
     private static final TaskMapper TASK_MAPPER = Mappers.getMapper(TaskMapper.class);
@@ -78,12 +80,8 @@ class TaskServiceTest {
 
         assertEquals(TaskStatus.DONE, task.getStatus());
 
-        OutboxEvent event = savedOutboxEvent.get();
-        assertEquals("TASK_COMPLETED", event.getEventType());
-        assertEquals(
-                "{\"taskId\":\"%s\",\"assigneeId\":\"%s\"}".formatted(task.getId(), user.getId()),
-                event.getPayload()
-        );
+        // Completion uses direct async dispatch; the previous assignment event is unchanged.
+        assertEquals("TASK_ASSIGNED", savedOutboxEvent.get().getEventType());
     }
 
     @Test
@@ -115,7 +113,8 @@ class TaskServiceTest {
                 userRepository(user),
                 outboxEventRepository(savedOutboxEvent),
                 new JsonHelper(new ObjectMapper()),
-                TASK_MAPPER
+                TASK_MAPPER,
+                mock(AsyncNotificationDispatcher.class)
         );
     }
 

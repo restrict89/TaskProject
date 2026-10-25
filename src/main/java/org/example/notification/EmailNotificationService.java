@@ -1,9 +1,14 @@
 package org.example.notification;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.example.domain.Task;
 import org.example.domain.User;
 
 public class EmailNotificationService implements NotificationService {
+    private static final Logger log = LoggerFactory.getLogger(EmailNotificationService.class);
+
     @Override
     public void send(User user) {
         send(user.getEmail(), "Notification");
@@ -20,6 +25,6 @@ public class EmailNotificationService implements NotificationService {
     }
 
     private void send(String email, String message) {
-        System.out.println("Email to " + email + ": " + message);
+        log.info("Email to {}: {}", email, message);
     }
 }

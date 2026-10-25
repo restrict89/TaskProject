@@ -1,10 +1,15 @@
 package org.example.notification;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 import org.example.domain.Task;
 import org.example.domain.User;
 
 public class TelegramNotificationService implements NotificationService {
+    private static final Logger log = LoggerFactory.getLogger(TelegramNotificationService.class);
+
     @Override
     public void send(User user) {
         send(user.getEmail(), "Notification");
@@ -21,6 +26,6 @@ public class TelegramNotificationService implements NotificationService {
     }
 
     private void send(String telegram, String message) {
-        System.out.println("Telegram to " + telegram + ": " + message);
+        log.info("Telegram to {}: {}", telegram, message);
     }
 }

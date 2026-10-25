@@ -1,6 +1,7 @@
 package org.example.notification;
 
 import org.example.domain.User;
+import org.example.logging.MdcTaskDecorator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 
 @Service
@@ -31,7 +33,7 @@ public class NotificationBatchService {
 
         try {
             for (User user : users) {
-                futures.add(executor.submit(() -> {
+                FutureTask<Void> task = new FutureTask<>(() -> {
                     semaphore.acquire();
                     try {
                         notificationService.send(user);
@@ -39,7 +41,9 @@ public class NotificationBatchService {
                         semaphore.release();
                     }
                     return null;
-                }));
+                });
+                futures.add(task);
+                executor.execute(new MdcTaskDecorator().decorate(task));
             }
 
             for (Future<?> future : futures) {

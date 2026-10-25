@@ -11,7 +11,7 @@ import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
 import org.example.mapper.TaskMapper;
 import org.example.event.TaskAssignedEvent;
-import org.example.event.TaskCompletedEvent;
+import org.example.notification.AsyncNotificationDispatcher;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
@@ -21,12 +21,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Objects;
 import java.util.UUID;
 
 import static org.example.outbox.OutboxEventType.TASK_ASSIGNED;
-import static org.example.outbox.OutboxEventType.TASK_COMPLETED;
 
 @Service
 public class TaskService {
@@ -36,13 +37,15 @@ public class TaskService {
     private final OutboxEventRepository outboxEventRepository;
     private final JsonHelper jsonHelper;
     private final TaskMapper taskMapper;
+    private final AsyncNotificationDispatcher notificationDispatcher;
 
     public TaskService(
             TaskRepository taskRepository,
             UserRepository userRepository,
             OutboxEventRepository outboxEventRepository,
             JsonHelper jsonHelper,
-            TaskMapper taskMapper
+            TaskMapper taskMapper,
+            AsyncNotificationDispatcher notificationDispatcher
     ) {
         this.taskRepository = Objects.requireNonNull(
                 taskRepository, "taskRepository"
@@ -59,6 +62,7 @@ public class TaskService {
         this.taskMapper = Objects.requireNonNull(
                 taskMapper, "taskMapper"
         );
+        this.notificationDispatcher = Objects.requireNonNull(notificationDispatcher, "notificationDispatcher");
     }
 
     @Transactional(readOnly = true)
@@ -127,8 +131,17 @@ public class TaskService {
 
         User assignee = task.getAssignee();
         if (assignee != null) {
-            String payload = jsonHelper.toJson(new TaskCompletedEvent(task.getId(), assignee.getId()));
-            outboxEventRepository.save(new OutboxEvent(TASK_COMPLETED.name(), payload));
+            UUID assigneeId = assignee.getId();
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        notificationDispatcher.notifyTaskCompleted(taskId, assigneeId);
+                    }
+                });
+            } else {
+                notificationDispatcher.notifyTaskCompleted(taskId, assigneeId);
+            }
         }
     }
 

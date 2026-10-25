@@ -2,6 +2,8 @@ package org.example.notification;
 
 import org.example.domain.User;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -21,6 +23,30 @@ import static org.mockito.Mockito.verify;
 
 class NotificationBatchServiceTest {
     private final NotificationBatchService batchService = new NotificationBatchService();
+
+    @Test
+    void propagatesMdcToEveryWorkerAndPreservesCallerContext() throws InterruptedException {
+        List<User> users = IntStream.range(0, 12)
+                .mapToObj(i -> new User("User " + i, "mdc" + i + "@example.com"))
+                .toList();
+        NotificationService notificationService = mock(NotificationService.class);
+        ConcurrentLinkedQueue<String> observed = new ConcurrentLinkedQueue<>();
+        doAnswer(invocation -> {
+            observed.add(String.valueOf(MDC.get("requestId")));
+            MDC.put("requestId", "worker-change");
+            return null;
+        }).when(notificationService).send(any(User.class));
+
+        MDC.put("requestId", "batch-request");
+        try {
+            batchService.sendNotifications(users, notificationService);
+            assertEquals(12, observed.size());
+            assertTrue(observed.stream().allMatch("batch-request"::equals));
+            assertEquals("batch-request", MDC.get("requestId"));
+        } finally {
+            MDC.clear();
+        }
+    }
 
     @Test
     void limitsConcurrentSendsToFiveAndWaitsForCompletion() throws Exception {

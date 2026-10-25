@@ -39,6 +39,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import org.slf4j.MDC;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -57,6 +59,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
@@ -277,7 +281,7 @@ public class TaskServiceIntegrationTest {
 
     @Test
     @Transactional
-    void shouldSaveOutboxEventWhenTaskCompleted() {
+    void shouldNotSaveOutboxEventWhenTaskCompleted() {
         User owner = new User("Anna", "anna@example.com");
         userRepository.save(owner);
 
@@ -308,17 +312,7 @@ public class TaskServiceIntegrationTest {
                 .filter(event -> event.getPayload().contains(taskId.toString()))
                 .toList();
 
-        assertEquals(1, events.size());
-
-        OutboxEvent event = events.getFirst();
-        TaskCompletedPayload payload = readPayload(event.getPayload(), TaskCompletedPayload.class);
-
-        assertEquals("TASK_COMPLETED", event.getEventType());
-        assertEquals(taskId.toString(), payload.taskId());
-        assertEquals(assignee.getId().toString(), payload.assigneeId());
-        assertNotNull(event.getId());
-        assertNotNull(event.getCreatedAt());
-        assertNull(event.getProcessedAt());
+        assertTrue(events.isEmpty());
     }
 
     @Test
@@ -358,7 +352,7 @@ public class TaskServiceIntegrationTest {
     }
 
     @Test
-    void shouldNotNotifyAssigneeDirectlyWhenTaskCompleted() {
+    void shouldNotifyAssigneeAsynchronouslyAfterCommit() throws Exception {
         CompletedTaskIds ids = transactionTemplate.execute(status -> {
             User owner = new User("Complete Owner", "complete-owner@example.com");
             userRepository.save(owner);
@@ -375,12 +369,35 @@ public class TaskServiceIntegrationTest {
             return new CompletedTaskIds(task.getId(), assignee.getId());
         });
 
-        reset(notificationService);
+        CompletableFuture<String> notification = new CompletableFuture<>();
+        doAnswer(invocation -> {
+            try {
+                Task task = invocation.getArgument(0);
+                User user = invocation.getArgument(1);
+                assertEquals(ids.taskId(), task.getId());
+                assertEquals("complete-assignee@example.com", user.getEmail());
+                assertEquals(TaskStatus.DONE, task.getStatus());
+                assertTrue(Thread.currentThread().getName().startsWith("notification-"));
+                notification.complete(MDC.get("requestId"));
+            } catch (Throwable error) {
+                notification.completeExceptionally(error);
+            }
+            return null;
+        }).when(notificationService).notifyTaskCompleted(any(Task.class), any(User.class));
 
-        transactionTemplate.executeWithoutResult(status -> taskService.complete(ids.taskId()));
-
-        verify(notificationService, never())
-                .notifyTaskCompleted(any(Task.class), any(User.class));
+        MDC.put("requestId", "completion-request");
+        try {
+            transactionTemplate.executeWithoutResult(status -> {
+                taskService.complete(ids.taskId());
+                verify(notificationService, never()).notifyTaskCompleted(any(Task.class), any(User.class));
+            });
+            assertEquals("completion-request", notification.get(5, TimeUnit.SECONDS));
+            taskService.complete(ids.taskId());
+            verify(notificationService, times(1)).notifyTaskCompleted(any(Task.class), any(User.class));
+        } finally {
+            MDC.remove("requestId");
+        }
+        assertTrue(outboxEventRepository.findTaskCompletedEvents(ids.taskId().toString()).isEmpty());
     }
 
     @Test
