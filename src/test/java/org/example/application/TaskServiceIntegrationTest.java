@@ -1,4 +1,6 @@
 package org.example.application;
+
+import static org.example.testsupport.UserTestSupport.testUser;
 import jakarta.persistence.EntityManager;
 import org.example.domain.OutboxEvent;
 import org.example.domain.Project;
@@ -16,6 +18,8 @@ import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.hibernate.Session;
 import org.junit.jupiter.api.Test;
+import org.example.testsupport.TestRsaKeyConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -66,6 +70,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 
 @SpringBootTest(properties = "outbox.scheduler.enabled=false")
+@Import(TestRsaKeyConfig.class)
 @Testcontainers
 public class TaskServiceIntegrationTest {
 
@@ -107,8 +112,8 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldSearchTasksByStatusAndAssigneeWithPagination() {
-        User assignee = userRepository.save(new User("Search Assignee", "search-assignee@example.com"));
-        User otherAssignee = userRepository.save(new User("Other Assignee", "search-other@example.com"));
+        User assignee = userRepository.save(testUser("Search Assignee", "search-assignee@example.com"));
+        User otherAssignee = userRepository.save(testUser("Other Assignee", "search-other@example.com"));
         Project project = assignee.createProject("Search tasks");
 
         Task first = project.addTask("Alpha", "First matching task");
@@ -144,7 +149,7 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldStartTaskUsingDirtyChecking() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -168,7 +173,7 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldCompleteTaskUsingDirtyChecking() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -196,10 +201,10 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldSaveOutboxEventWhenTaskAssigned() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
-        User assignee = new User("Kate", "kate@example.com");
+        User assignee = testUser("Kate", "kate@example.com");
         userRepository.save(assignee);
 
         Project project = owner.createProject("Backend");
@@ -235,10 +240,10 @@ public class TaskServiceIntegrationTest {
     @Test
     void shouldSaveTaskAssignmentAndOutboxEventInSameTransaction() {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Outbox Owner", "outbox-owner@example.com");
+            User owner = testUser("Outbox Owner", "outbox-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Outbox Assignee", "outbox-assignee@example.com");
+            User assignee = testUser("Outbox Assignee", "outbox-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -282,10 +287,10 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldNotSaveOutboxEventWhenTaskCompleted() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
-        User assignee = new User("Kate", "kate@example.com");
+        User assignee = testUser("Kate", "kate@example.com");
         userRepository.save(assignee);
 
         Project project = owner.createProject("Backend");
@@ -318,7 +323,7 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldCompleteUnassignedTaskWithoutSavingCompletedOutboxEvent() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -354,10 +359,10 @@ public class TaskServiceIntegrationTest {
     @Test
     void shouldNotifyAssigneeAsynchronouslyAfterCommit() throws Exception {
         CompletedTaskIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Complete Owner", "complete-owner@example.com");
+            User owner = testUser("Complete Owner", "complete-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Complete Assignee", "complete-assignee@example.com");
+            User assignee = testUser("Complete Assignee", "complete-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -403,7 +408,7 @@ public class TaskServiceIntegrationTest {
     @Test
     @Transactional
     void shouldNotCompleteTodoTask() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -440,10 +445,10 @@ public class TaskServiceIntegrationTest {
     @Test
     void shouldRejectConcurrentTaskCompletionWithOptimisticLocking() throws Exception {
         CompletedTaskIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Concurrent Owner", "concurrent-owner@example.com");
+            User owner = testUser("Concurrent Owner", "concurrent-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Concurrent Assignee", "concurrent-assignee@example.com");
+            User assignee = testUser("Concurrent Assignee", "concurrent-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -515,7 +520,7 @@ public class TaskServiceIntegrationTest {
     void shouldFailCompleteTaskWithLockNotAvailableWhenTaskIsLocked() throws Exception {
         // Commit the fixture before either competing transaction starts.
         UUID taskId = transactionTemplate.execute(status -> {
-            User owner = new User("Lock Owner", "lock-owner-" + UUID.randomUUID() + "@example.com");
+            User owner = testUser("Lock Owner", "lock-owner-" + UUID.randomUUID() + "@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Lock conflict");
@@ -594,10 +599,10 @@ public class TaskServiceIntegrationTest {
     @Test
     void shouldKeepAssignmentWhenNotificationFailsAfterCommit() {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Keep Assignment Owner", "keep-assignment-owner@example.com");
+            User owner = testUser("Keep Assignment Owner", "keep-assignment-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Keep Assignment Assignee", "keep-assignment-assignee@example.com");
+            User assignee = testUser("Keep Assignment Assignee", "keep-assignment-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -629,10 +634,10 @@ public class TaskServiceIntegrationTest {
     @Test
     void shouldNotNotifyWhenAssignmentTransactionRollsBack() {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Rollback Transaction Owner", "rollback-transaction-owner@example.com");
+            User owner = testUser("Rollback Transaction Owner", "rollback-transaction-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Rollback Transaction Assignee", "rollback-transaction-assignee@example.com");
+            User assignee = testUser("Rollback Transaction Assignee", "rollback-transaction-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");

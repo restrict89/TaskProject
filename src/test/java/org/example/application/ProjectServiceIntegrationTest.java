@@ -1,5 +1,7 @@
 package org.example.application;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import jakarta.persistence.EntityManager;
 import org.example.domain.Project;
 import org.example.domain.Task;
@@ -13,6 +15,8 @@ import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.example.testsupport.TestRsaKeyConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -32,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
+@Import(TestRsaKeyConfig.class)
 @Testcontainers
 public class ProjectServiceIntegrationTest {
 
@@ -58,7 +63,7 @@ public class ProjectServiceIntegrationTest {
     @Test
     @Transactional
     void shouldAddTaskToExistingProject() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -82,7 +87,7 @@ public class ProjectServiceIntegrationTest {
     @Test
     @Transactional
     void shouldCreateTaskAndReturnTaskResponse() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -119,10 +124,10 @@ public class ProjectServiceIntegrationTest {
     @Test
     @Transactional
     void shouldReturnProjectTasks() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
-        User assignee = new User("Kate", "kate@example.com");
+        User assignee = testUser("Kate", "kate@example.com");
         userRepository.save(assignee);
 
         Project project = owner.createProject("Backend");
@@ -156,7 +161,7 @@ public class ProjectServiceIntegrationTest {
     @Test
     @Transactional
     void shouldReturnEmptyListWhenProjectHasNoTasks() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");
@@ -187,7 +192,7 @@ public class ProjectServiceIntegrationTest {
     @Test
     @Transactional
     void shouldRemoveTaskThroughOrphanRemoval() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");

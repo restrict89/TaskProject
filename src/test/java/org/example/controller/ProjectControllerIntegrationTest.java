@@ -1,5 +1,7 @@
 package org.example.controller;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -15,6 +17,10 @@ import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.example.security.JwtService;
+import static org.example.testsupport.JwtTestSupport.bearerToken;
+import org.example.testsupport.TestRsaKeyConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -52,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.jpa.properties.hibernate.session_factory.statement_inspector="
                 + "org.example.controller.ProjectControllerIntegrationTest$SqlCapture"
 })
+@Import(TestRsaKeyConfig.class)
 @Testcontainers
 class ProjectControllerIntegrationTest {
     private static final String CREATE_TASK_PATH_PREFIX = "/api/projects/";
@@ -69,6 +76,9 @@ class ProjectControllerIntegrationTest {
             new PostgreSQLContainer<>("postgres:17-alpine");
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
+
+    @Autowired
+    private JwtService jwtService;
 
     @LocalServerPort
     private int port;
@@ -104,8 +114,8 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldPageProjectsWithAllTasksWithoutNPlusOne() throws Exception {
         List<ProjectPageFixture> expected = transactionTemplate.execute(status -> {
-            User owner = userRepository.save(new User("Owner", "page-owner@example.com"));
-            User assignee = userRepository.save(new User("Assignee", "page-assignee@example.com"));
+            User owner = userRepository.save(testUser("Owner", "page-owner@example.com"));
+            User assignee = userRepository.save(testUser("Assignee", "page-assignee@example.com"));
             List<ProjectPageFixture> projects = new ArrayList<>();
             int[] taskCounts = {0, 4, 3, 2, 5};
             for (int i = 0; i < taskCounts.length; i++) {
@@ -179,7 +189,7 @@ class ProjectControllerIntegrationTest {
 
     private HttpResponse<String> getProjects(String query) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(
-                URI.create("http://localhost:" + port + "/api/projects?" + query)).GET().build();
+                URI.create("http://localhost:" + port + "/api/projects?" + query)).header("Authorization", bearerToken(jwtService)).GET().build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
@@ -189,7 +199,7 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldPageOnlyRequestedProjectTasksInDatabaseOrderedById() throws Exception {
         UUID projectId = transactionTemplate.execute(status -> {
-            User owner = userRepository.save(new User("Owner", "task-page-owner@example.com"));
+            User owner = userRepository.save(testUser("Owner", "task-page-owner@example.com"));
             Project project = owner.createProject("Requested project");
             for (int i = 0; i < 25; i++) {
                 project.addTask("Same title", "Task " + i);
@@ -250,7 +260,7 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldCreateTask() throws Exception {
         UUID projectId = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Backend");
@@ -290,10 +300,10 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldReturnProjectTasksSortedByTitle() throws Exception {
         ProjectTaskIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Kate", "kate@example.com");
+            User assignee = testUser("Kate", "kate@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -339,7 +349,7 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldReturnSecondPageOfProjectTasks() throws Exception {
         UUID projectId = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Backend");
@@ -374,7 +384,7 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldReturnEmptyListWhenProjectHasNoTasks() throws Exception {
         UUID projectId = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Backend");
@@ -427,7 +437,7 @@ class ProjectControllerIntegrationTest {
     @Test
     void shouldReturn400WhenTitleIsBlank() throws Exception {
         UUID projectId = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Backend");
@@ -461,7 +471,7 @@ class ProjectControllerIntegrationTest {
             String query
     ) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(projectTasksUri(projectId, query))
-                .GET()
+                .header("Authorization", bearerToken(jwtService)).GET()
                 .build();
 
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -473,6 +483,7 @@ class ProjectControllerIntegrationTest {
     ) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(createTaskUri(projectId))
                 .header("Content-Type", "application/json")
+                .header("Authorization", bearerToken(jwtService))
                 .POST(HttpRequest.BodyPublishers.ofString(toJson(readJson(requestPath))))
                 .build();
 

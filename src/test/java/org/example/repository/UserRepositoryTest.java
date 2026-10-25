@@ -1,5 +1,7 @@
 package org.example.repository;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import jakarta.persistence.EntityManager;
 import org.example.domain.User;
 import org.junit.jupiter.api.Test;
@@ -30,7 +32,7 @@ public class UserRepositoryTest {
 
     @Test
     void shouldSaveAndFindUser() {
-        User user = new User("Anna", "anna@example.com");
+        User user = testUser("Anna", "anna@example.com");
 
         userRepository.save(user);
 

@@ -1,5 +1,7 @@
 package org.example.domain;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.Transaction;
@@ -12,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class ProjectHibernateTest {
     @Test
     void projectCanBePersistedWithTasks() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         Project project = owner.createProject("Hibernate project");
 
         Task todoTask = project.addTask("Map Project entity", "Add Hibernate annotations");

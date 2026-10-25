@@ -1,5 +1,7 @@
 package org.example.repository;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import jakarta.persistence.EntityManager;
 import org.example.domain.Project;
 import org.example.domain.Task;
@@ -39,7 +41,7 @@ class ProjectRepositoryTest {
 
     @Test
     void shouldPersistTaskThroughProjectCascade() {
-        User owner = new User("Anna", "anna@example.com");
+        User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
         Project project = owner.createProject("Backend");

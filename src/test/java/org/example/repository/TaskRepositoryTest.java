@@ -1,5 +1,7 @@
 package org.example.repository;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
 import org.example.domain.Project;
@@ -21,9 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TaskRepositoryTest {
     @Test
     void findByAssigneeReturnsOnlyTasksAssignedToUser() {
-        User owner = new User("Alice", "alice@example.com");
-        User firstAssignee = new User("Kate", "kate@example.com");
-        User secondAssignee = new User("John", "john@example.com");
+        User owner = testUser("Alice", "alice@example.com");
+        User firstAssignee = testUser("Kate", "kate@example.com");
+        User secondAssignee = testUser("John", "john@example.com");
         Project project = owner.createProject("Repository project");
 
         Task firstTask = project.addTask("Assigned to Kate 1", "");
@@ -62,9 +64,9 @@ class TaskRepositoryTest {
 
     @Test
     void findByStatusReturnsOnlyTasksWithRequestedStatus() {
-        User owner = new User("Alice", "alice@example.com");
-        User firstAssignee = new User("Kate", "kate@example.com");
-        User secondAssignee = new User("John", "john@example.com");
+        User owner = testUser("Alice", "alice@example.com");
+        User firstAssignee = testUser("Kate", "kate@example.com");
+        User secondAssignee = testUser("John", "john@example.com");
         Project project = owner.createProject("Repository project");
 
         Task firstTodoTask = project.addTask("TODO task 1", "");
@@ -116,12 +118,12 @@ class TaskRepositoryTest {
 
     @Test
     void findTasksByProjectOwnerReturnsOnlyTasksFromOwnersProjects() {
-        User firstOwner = new User("Alice", "alice@example.com");
+        User firstOwner = testUser("Alice", "alice@example.com");
         Project firstProject = firstOwner.createProject("Alice project");
         Task firstTask = firstProject.addTask("Alice task 1", "");
         Task secondTask = firstProject.addTask("Alice task 2", "");
 
-        User secondOwner = new User("Bob", "bob@example.com");
+        User secondOwner = testUser("Bob", "bob@example.com");
         Project secondProject = secondOwner.createProject("Bob project");
         secondProject.addTask("Bob task", "");
 
@@ -154,13 +156,13 @@ class TaskRepositoryTest {
 
     @Test
     void findTodoTasksByProjectOwnerReturnsOnlyTodoTasksFromOwnersProjects() {
-        User firstOwner = new User("Alice", "alice@example.com");
+        User firstOwner = testUser("Alice", "alice@example.com");
         Project firstProject = firstOwner.createProject("Alice project");
         Task todoTask = firstProject.addTask("Alice TODO task", "");
         Task inProgressTask = firstProject.addTask("Alice IN_PROGRESS task", "");
         inProgressTask.startProgress();
 
-        User secondOwner = new User("Bob", "bob@example.com");
+        User secondOwner = testUser("Bob", "bob@example.com");
         Project secondProject = secondOwner.createProject("Bob project");
         secondProject.addTask("Bob TODO task", "");
 
@@ -191,15 +193,15 @@ class TaskRepositoryTest {
 
     @Test
     void findByProjectIdWithProjectAndAssigneeReturnsOnlyProjectTasks() {
-        User owner = new User("Alice", "alice@example.com");
-        User assignee = new User("Kate", "kate@example.com");
+        User owner = testUser("Alice", "alice@example.com");
+        User assignee = testUser("Kate", "kate@example.com");
         Project project = owner.createProject("Alice project");
         Task secondTask = project.addTask("Second task", "");
         secondTask.assignTo(assignee);
         Task firstTask = project.addTask("First task", "");
         firstTask.assignTo(assignee);
 
-        User otherOwner = new User("Bob", "bob@example.com");
+        User otherOwner = testUser("Bob", "bob@example.com");
         Project otherProject = otherOwner.createProject("Bob project");
         otherProject.addTask("Other task", "");
 

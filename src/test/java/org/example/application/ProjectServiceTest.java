@@ -1,5 +1,7 @@
 package org.example.application;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityTransaction;
 import org.example.domain.Project;
@@ -37,7 +39,7 @@ class ProjectServiceTest {
 
     @Test
     void createProjectCreatesProjectForOwnerAndSavesIt() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         AtomicReference<Project> savedProject = new AtomicReference<>();
         ProjectService projectService = new ProjectService(
                 projectRepository(savedProject),
@@ -56,7 +58,7 @@ class ProjectServiceTest {
 
     @Test
     void addTaskAddsTaskToProjectAndReturnsTaskId() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         AtomicReference<Project> savedProject = new AtomicReference<>();
         ProjectService projectService = new ProjectService(
@@ -84,7 +86,7 @@ class ProjectServiceTest {
 
     @Test
     void createTaskAddsTaskToProjectAndReturnsTaskResponse() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         AtomicReference<Project> savedProject = new AtomicReference<>();
         ProjectService projectService = new ProjectService(
@@ -117,8 +119,8 @@ class ProjectServiceTest {
 
     @Test
     void getProjectTasksReturnsTaskResponses() {
-        User owner = new User("Alice", "alice@example.com");
-        User assignee = new User("Kate", "kate@example.com");
+        User owner = testUser("Alice", "alice@example.com");
+        User assignee = testUser("Kate", "kate@example.com");
         Project project = owner.createProject("Task tracker");
         Task firstTask = project.addTask("First task", "First description");
         firstTask.assignTo(assignee);
@@ -149,7 +151,7 @@ class ProjectServiceTest {
 
     @Test
     void getProjectTasksReturnsEmptyListWhenProjectHasNoTasks() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         AtomicReference<Project> savedProject = new AtomicReference<>();
         ProjectService projectService = new ProjectService(
@@ -166,7 +168,7 @@ class ProjectServiceTest {
 
     @Test
     void removeTaskRemovesTaskFromProjectWithoutSavingProject() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         Task task = project.addTask("Remove me", "");
         AtomicReference<Project> savedProject = new AtomicReference<>();
@@ -185,7 +187,7 @@ class ProjectServiceTest {
 
     @Test
     void removeTaskDeletesOrphanTaskAfterCommit() {
-        User owner = new User("Alice", "alice@example.com");
+        User owner = testUser("Alice", "alice@example.com");
         Project project = owner.createProject("Task tracker");
         Task removedTask = project.addTask("Remove me", "");
         Task keptTask = project.addTask("Keep me", "");

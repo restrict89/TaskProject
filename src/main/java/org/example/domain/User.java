@@ -20,6 +20,9 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
+    @Column(name = "password_hash", nullable = false)
+    private String passwordHash;
+
     protected User() {
         // Required by Hibernate.
     }
@@ -34,6 +37,15 @@ public class User {
         this.email = requireText(email, "email");
     }
 
+    public User(String name, String email, String passwordHash) {
+        this(UUID.randomUUID(), name, email, passwordHash);
+    }
+
+    public User(UUID id, String name, String email, String passwordHash) {
+        this(id, name, email);
+        this.passwordHash = requireText(passwordHash, "passwordHash");
+    }
+
     public UUID getId() {
         return id;
     }
@@ -44,6 +56,10 @@ public class User {
 
     public String getEmail() {
         return email;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
     }
 
     public Project createProject(String name) {

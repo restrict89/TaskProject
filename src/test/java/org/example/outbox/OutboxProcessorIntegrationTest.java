@@ -1,4 +1,6 @@
 package org.example.outbox;
+
+import static org.example.testsupport.UserTestSupport.testUser;
 import org.example.application.ProjectService;
 import org.example.application.TaskService;
 import org.example.domain.OutboxEvent;
@@ -12,6 +14,8 @@ import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.example.testsupport.TestRsaKeyConfig;
+import org.springframework.context.annotation.Import;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,6 +42,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 
 @SpringBootTest
+@Import(TestRsaKeyConfig.class)
 @Testcontainers
 public class OutboxProcessorIntegrationTest {
 
@@ -87,10 +92,10 @@ public class OutboxProcessorIntegrationTest {
     @Test
     void shouldProcessTaskAssignedOutboxEvent() {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Processor Owner", "processor-owner@example.com");
+            User owner = testUser("Processor Owner", "processor-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Processor Assignee", "processor-assignee@example.com");
+            User assignee = testUser("Processor Assignee", "processor-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -136,10 +141,10 @@ public class OutboxProcessorIntegrationTest {
     @Test
     void shouldKeepOutboxEventUnprocessedWhenNotificationFails() {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Retry Owner", "retry-owner@example.com");
+            User owner = testUser("Retry Owner", "retry-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Retry Assignee", "retry-assignee@example.com");
+            User assignee = testUser("Retry Assignee", "retry-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -284,10 +289,10 @@ public class OutboxProcessorIntegrationTest {
 
     private AssignmentIds createTaskAndAssign(String name, String emailPrefix) {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User(name + " Owner", emailPrefix + "-owner@example.com");
+            User owner = testUser(name + " Owner", emailPrefix + "-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User(name + " Assignee", emailPrefix + "-assignee@example.com");
+            User assignee = testUser(name + " Assignee", emailPrefix + "-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");

@@ -1,5 +1,7 @@
 package org.example.application;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import jakarta.persistence.EntityManager;
 import org.example.domain.OutboxEvent;
 import org.example.domain.Project;
@@ -10,6 +12,8 @@ import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.example.testsupport.TestRsaKeyConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -28,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
 @SpringBootTest
+@Import(TestRsaKeyConfig.class)
 @Testcontainers
 public class TaskServiceOutboxRollbackTest {
 
@@ -60,10 +65,10 @@ public class TaskServiceOutboxRollbackTest {
     @Test
     void shouldRollbackAssignmentWhenOutboxSaveFails() {
         AssignmentIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Outbox Rollback Owner", "outbox-rollback-owner@example.com");
+            User owner = testUser("Outbox Rollback Owner", "outbox-rollback-owner@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Outbox Rollback Assignee", "outbox-rollback-assignee@example.com");
+            User assignee = testUser("Outbox Rollback Assignee", "outbox-rollback-assignee@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");

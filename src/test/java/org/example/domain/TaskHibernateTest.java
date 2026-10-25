@@ -1,5 +1,7 @@
 package org.example.domain;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.Transaction;
@@ -12,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class TaskHibernateTest {
     @Test
     void taskCanBePersistedWithHibernate() {
-        User owner = new User("Alice", "alice@example.com");
-        User assignee = new User("Bob", "bob@example.com");
+        User owner = testUser("Alice", "alice@example.com");
+        User assignee = testUser("Bob", "bob@example.com");
         Project project = owner.createProject("Hibernate demo");
         Task task = project.addTask("Persist task", "Check Hibernate mapping");
         task.assignTo(assignee);

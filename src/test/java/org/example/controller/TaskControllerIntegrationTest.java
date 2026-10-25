@@ -1,5 +1,7 @@
 package org.example.controller;
 
+import static org.example.testsupport.UserTestSupport.testUser;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import org.example.domain.Project;
 import org.example.domain.Task;
@@ -11,6 +13,10 @@ import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.example.security.JwtService;
+import static org.example.testsupport.JwtTestSupport.bearerToken;
+import org.example.testsupport.TestRsaKeyConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -37,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "outbox.scheduler.enabled=false"
 )
+@Import(TestRsaKeyConfig.class)
 @Testcontainers
 class TaskControllerIntegrationTest {
     private static final String GET_TASK_PATH = "/api/tasks/";
@@ -47,6 +54,9 @@ class TaskControllerIntegrationTest {
             new PostgreSQLContainer<>("postgres:17-alpine");
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
+
+    @Autowired
+    private JwtService jwtService;
 
     @LocalServerPort
     private int port;
@@ -79,7 +89,7 @@ class TaskControllerIntegrationTest {
     @Test
     void shouldReturnTaskById() throws Exception {
         TaskIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Backend");
@@ -105,10 +115,10 @@ class TaskControllerIntegrationTest {
     @Test
     void shouldReturnTaskWithAssignee() throws Exception {
         AssignedTaskIds ids = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Kate", "kate@example.com");
+            User assignee = testUser("Kate", "kate@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -154,7 +164,7 @@ class TaskControllerIntegrationTest {
     @Test
     void shouldReturnConflictWhenCompletingTodoTask() throws Exception {
         UUID taskId = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
             Project project = owner.createProject("Backend");
@@ -181,10 +191,10 @@ class TaskControllerIntegrationTest {
     @Test
     void shouldCompleteTaskIdempotentlyWithoutCompletionOutboxEvent() throws Exception {
         UUID taskId = transactionTemplate.execute(status -> {
-            User owner = new User("Anna", "anna@example.com");
+            User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
 
-            User assignee = new User("Kate", "kate@example.com");
+            User assignee = testUser("Kate", "kate@example.com");
             userRepository.save(assignee);
 
             Project project = owner.createProject("Backend");
@@ -214,7 +224,7 @@ class TaskControllerIntegrationTest {
 
     private HttpResponse<String> getTask(UUID taskId) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(taskUri(taskId))
-                .GET()
+                .header("Authorization", bearerToken(jwtService)).GET()
                 .build();
 
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -222,6 +232,7 @@ class TaskControllerIntegrationTest {
 
     private HttpResponse<String> completeTask(UUID taskId) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(taskUri(taskId) + "/complete"))
+                .header("Authorization", bearerToken(jwtService))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
 
