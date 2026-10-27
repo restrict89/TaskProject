@@ -1,10 +1,11 @@
-package org.example.security;
+package org.example.application;
 
 import org.example.domain.RefreshToken;
 import org.example.domain.User;
 import org.example.dto.RefreshRotationResult;
 import org.example.exception.InvalidRefreshTokenException;
 import org.example.repository.RefreshTokenRepository;
+import org.example.security.RefreshTokenGenerator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

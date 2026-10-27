@@ -1,4 +1,4 @@
-package org.example.security;
+package org.example.application;
 
 import org.example.domain.User;
 import org.example.dto.RefreshRotationResult;

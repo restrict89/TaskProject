@@ -1,5 +1,7 @@
 package org.example.security;
 
+import org.example.application.RefreshTokenService;
+
 import org.example.domain.RefreshToken;
 import org.example.domain.User;
 import org.example.repository.RefreshTokenRepository;

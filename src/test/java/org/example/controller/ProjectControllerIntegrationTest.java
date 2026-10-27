@@ -17,7 +17,7 @@ import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.example.security.JwtService;
+import org.example.application.JwtService;
 import static org.example.testsupport.JwtTestSupport.bearerToken;
 import org.example.testsupport.TestRsaKeyConfig;
 import org.springframework.context.annotation.Import;

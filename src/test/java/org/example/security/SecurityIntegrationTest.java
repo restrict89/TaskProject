@@ -1,5 +1,9 @@
 package org.example.security;
 
+import org.example.application.RefreshTokenService;
+
+import org.example.application.JwtService;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.domain.User;
 import org.example.dto.request.RefreshTokenRequest;
@@ -40,6 +44,7 @@ import static org.example.testsupport.UserTestSupport.testUser;
 import static org.example.testsupport.UserTestSupport.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -73,6 +78,143 @@ class SecurityIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Test
+    void shouldAllowCorsPreflightFromLocalFrontend() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .options("/api/auth/refresh-cookie")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS,
+                                "Authorization, Content-Type, X-XSRF-TOKEN"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET,POST,PUT,PATCH,DELETE,OPTIONS"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "Authorization, Content-Type, X-XSRF-TOKEN"));
+    }
+
+    @Test
+    void shouldRejectCorsPreflightFromUntrustedOrigin() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .options("/api/auth/refresh-cookie")
+                        .header(HttpHeaders.ORIGIN, "https://untrusted.example")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+                .andExpect(status().isForbidden())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    @Test
+    void shouldIssueCsrfCookieWithoutResponseBody() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/auth/csrf"))
+                .andExpect(status().isNoContent())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+
+        var cookie = result.getResponse().getCookie("XSRF-TOKEN");
+        assertThat(cookie).isNotNull();
+        assertThat(cookie.getValue()).isNotBlank();
+        assertThat(cookie.isHttpOnly()).isFalse();
+        assertThat(result.getResponse().getContentAsString()).isEmpty();
+    }
+
+    @Test
+    void shouldRejectCookieEndpointsWithoutCsrfToken() throws Exception {
+        for (String endpoint : List.of("/api/auth/refresh-cookie", "/api/auth/logout-cookie")) {
+            mockMvc.perform(post(endpoint))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        }
+    }
+
+    @Test
+    void shouldRevokeRefreshTokenAndDeleteCookieOnLogout() throws Exception {
+        String token = transactionTemplate.execute(status -> {
+            User user = userRepository.save(testUser(
+                    "Alice", "logout-cookie-" + UUID.randomUUID() + "@example.com"));
+            return refreshTokenService.create(user);
+        });
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            MvcResult result = mockMvc.perform(post("/api/auth/logout-cookie").with(csrf())
+                            .cookie(new jakarta.servlet.http.Cookie("refreshToken", token)))
+                    .andExpect(status().isNoContent())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andReturn();
+
+            var cookie = result.getResponse().getCookie("refreshToken");
+            assertThat(cookie).isNotNull();
+            assertThat(cookie.getMaxAge()).isZero();
+            assertThat(cookie.getValue()).isEmpty();
+            assertThat(cookie.getPath()).isEqualTo("/api/auth");
+            assertThat(cookie.isHttpOnly()).isTrue();
+            assertThat(cookie.getSecure()).isTrue();
+            assertThat(cookie.getAttribute("SameSite")).isEqualTo("Lax");
+            assertThat(result.getResponse().getContentAsString()).isEmpty();
+        }
+
+        mockMvc.perform(post("/api/auth/refresh-cookie").with(csrf())
+                        .cookie(new jakarta.servlet.http.Cookie("refreshToken", token)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    void shouldLogoutWithoutRefreshCookie() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/logout-cookie").with(csrf()))
+                .andExpect(status().isNoContent())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+
+        assertThat(result.getResponse().getCookie("refreshToken")).isNotNull();
+        assertThat(result.getResponse().getCookie("refreshToken").getMaxAge()).isZero();
+        assertThat(result.getResponse().getContentAsString()).isEmpty();
+    }
+
+    @Test
+    void shouldRotateRefreshCookieWithoutExposingItInJson() throws Exception {
+        String oldToken = transactionTemplate.execute(status -> {
+            User user = userRepository.save(testUser(
+                    "Alice", "cookie-" + UUID.randomUUID() + "@example.com"));
+            return refreshTokenService.create(user);
+        });
+
+        MvcResult result = mockMvc.perform(post("/api/auth/refresh-cookie").with(csrf())
+                        .cookie(new jakarta.servlet.http.Cookie("refreshToken", oldToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.refreshToken").doesNotHaveJsonPath())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+
+        var cookie = result.getResponse().getCookie("refreshToken");
+        assertThat(cookie).isNotNull();
+        assertThat(cookie.getValue()).isNotBlank().isNotEqualTo(oldToken);
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(header -> assertThat(header)
+                        .startsWith("refreshToken=" + cookie.getValue() + ";")
+                        .contains("HttpOnly"));
+        assertThat(cookie.isHttpOnly()).isTrue();
+        assertThat(cookie.getSecure()).isTrue();
+        assertThat(cookie.getPath()).isEqualTo("/api/auth");
+        assertThat(cookie.getAttribute("SameSite")).isEqualTo("Lax");
+        assertThat(result.getResponse().getContentAsString()).doesNotContain(cookie.getValue());
+
+        mockMvc.perform(post("/api/auth/refresh-cookie").with(csrf())
+                        .cookie(new jakarta.servlet.http.Cookie("refreshToken", oldToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+    }
 
     @Test
     void shouldReturnTokenPairAfterSuccessfulLogin() throws Exception {

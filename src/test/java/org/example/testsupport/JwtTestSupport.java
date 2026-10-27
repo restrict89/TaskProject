@@ -1,6 +1,6 @@
 package org.example.testsupport;
 
-import org.example.security.JwtService;
+import org.example.application.JwtService;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 

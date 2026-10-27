@@ -1,6 +1,6 @@
 package org.example.controller;
 
-import org.example.security.AuthService;
+import org.example.application.AuthService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;

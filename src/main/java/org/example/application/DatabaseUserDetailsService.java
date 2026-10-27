@@ -1,4 +1,4 @@
-package org.example.security;
+package org.example.application;
 
 import org.example.domain.User;
 import org.example.repository.UserRepository;
@@ -24,7 +24,8 @@ public class DatabaseUserDetailsService
             throws UsernameNotFoundException {
 
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+                .filter(foundUser -> foundUser.getPasswordHash() != null)
+                .orElseThrow(() -> new UsernameNotFoundException("Invalid email or password"));
 
         return org.springframework.security.core.userdetails.User.builder()
                 .username(user.getEmail())
