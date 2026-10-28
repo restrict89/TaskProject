@@ -1,4 +1,4 @@
-package org.example.outbox;
+package org.example.infrastructure.messaging.outbox;
 
 import static org.example.testsupport.UserTestSupport.testUser;
 import org.example.application.ProjectService;
@@ -326,6 +326,6 @@ public class OutboxProcessorIntegrationTest {
     private record AssignmentIds(UUID taskId, UUID assigneeId) {
     }
 
-    private record TaskAssignedPayload(String taskId, String assigneeId) {
+    private record TaskAssignedPayload(String taskId, String assigneeId, java.time.Instant occurredAt) {
     }
 }

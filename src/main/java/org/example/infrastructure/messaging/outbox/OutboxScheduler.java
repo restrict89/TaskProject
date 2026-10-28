@@ -1,4 +1,4 @@
-package org.example.outbox;
+package org.example.infrastructure.messaging.outbox;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;

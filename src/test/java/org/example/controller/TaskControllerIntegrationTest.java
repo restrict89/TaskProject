@@ -189,7 +189,7 @@ class TaskControllerIntegrationTest {
     }
 
     @Test
-    void shouldCompleteTaskIdempotentlyWithoutCompletionOutboxEvent() throws Exception {
+    void shouldCompleteTaskIdempotentlyWithSingleCompletionOutboxEvent() throws Exception {
         UUID taskId = transactionTemplate.execute(status -> {
             User owner = testUser("Anna", "anna@example.com");
             userRepository.save(owner);
@@ -218,7 +218,7 @@ class TaskControllerIntegrationTest {
             Task task = taskRepository.findById(taskId).orElseThrow();
 
             assertEquals(TaskStatus.DONE, task.getStatus());
-            assertTrue(outboxEventRepository.findTaskCompletedEvents(taskId.toString()).isEmpty());
+            assertEquals(1, outboxEventRepository.findTaskCompletedEvents(taskId.toString()).size());
         });
     }
 

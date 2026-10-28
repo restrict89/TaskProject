@@ -8,7 +8,6 @@ import org.example.domain.Task;
 import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.dto.response.TaskResponse;
-import org.example.notification.AsyncNotificationDispatcher;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.TaskRepository;
 import org.example.mapper.TaskMapper;
@@ -24,7 +23,6 @@ import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.Mockito.mock;
 
 class TaskServiceTest {
     private static final TaskMapper TASK_MAPPER = Mappers.getMapper(TaskMapper.class);
@@ -61,10 +59,11 @@ class TaskServiceTest {
 
         OutboxEvent event = savedOutboxEvent.get();
         assertEquals("TASK_ASSIGNED", event.getEventType());
-        assertEquals(
-                "{\"taskId\":\"%s\",\"assigneeId\":\"%s\"}".formatted(task.getId(), user.getId()),
-                event.getPayload()
-        );
+        org.example.application.event.TaskAssignedEvent payload = org.example.testsupport.JsonTestHelper
+                .readPayload(event.getPayload(), org.example.application.event.TaskAssignedEvent.class);
+        assertEquals(task.getId(), payload.taskId());
+        assertEquals(user.getId(), payload.assigneeId());
+        org.junit.jupiter.api.Assertions.assertNotNull(payload.occurredAt());
     }
 
     @Test
@@ -80,8 +79,7 @@ class TaskServiceTest {
 
         assertEquals(TaskStatus.DONE, task.getStatus());
 
-        // Completion uses direct async dispatch; the previous assignment event is unchanged.
-        assertEquals("TASK_ASSIGNED", savedOutboxEvent.get().getEventType());
+        assertEquals("TASK_COMPLETED", savedOutboxEvent.get().getEventType());
     }
 
     @Test
@@ -112,9 +110,8 @@ class TaskServiceTest {
                 taskRepository(task),
                 userRepository(user),
                 outboxEventRepository(savedOutboxEvent),
-                new JsonHelper(new ObjectMapper()),
-                TASK_MAPPER,
-                mock(AsyncNotificationDispatcher.class)
+                new JsonHelper(new ObjectMapper().findAndRegisterModules()),
+                TASK_MAPPER
         );
     }
 

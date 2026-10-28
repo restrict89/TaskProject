@@ -1,4 +1,4 @@
-package org.example.outbox;
+package org.example.infrastructure.messaging.outbox;
 
 import org.example.domain.OutboxEvent;
 import org.example.repository.OutboxEventRepository;

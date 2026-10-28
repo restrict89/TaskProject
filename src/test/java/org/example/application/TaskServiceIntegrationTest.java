@@ -11,7 +11,7 @@ import org.example.exception.InvalidTaskStateException;
 import org.example.exception.TaskNotFoundException;
 import org.example.helper.JsonHelper;
 import org.example.notification.NotificationService;
-import org.example.event.TaskCompletedEvent;
+import org.example.application.event.TaskCompletedEvent;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
@@ -43,8 +43,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import org.slf4j.MDC;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -54,7 +52,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.example.testsupport.JpaTestSupport.flushAndClear;
 import static org.example.testsupport.JsonTestHelper.readPayload;
-import static org.example.outbox.OutboxEventType.TASK_COMPLETED;
+import static org.example.infrastructure.messaging.outbox.OutboxEventType.TASK_COMPLETED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -63,7 +61,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -84,6 +81,9 @@ public class TaskServiceIntegrationTest {
 
     @Autowired
     private TaskService taskService;
+
+    @Autowired
+    private org.example.infrastructure.messaging.outbox.OutboxEventProcessor outboxEventProcessor;
 
     @Autowired
     private UserRepository userRepository;
@@ -108,6 +108,10 @@ public class TaskServiceIntegrationTest {
 
     @MockitoBean
     private NotificationService notificationService;
+
+    @MockitoBean
+    private org.springframework.kafka.core.KafkaTemplate<String, TaskCompletedEvent> kafkaTemplate;
+
 
     @Test
     @Transactional
@@ -286,7 +290,7 @@ public class TaskServiceIntegrationTest {
 
     @Test
     @Transactional
-    void shouldNotSaveOutboxEventWhenTaskCompleted() {
+    void shouldSaveOutboxEventWhenTaskCompleted() {
         User owner = testUser("Anna", "anna@example.com");
         userRepository.save(owner);
 
@@ -317,7 +321,12 @@ public class TaskServiceIntegrationTest {
                 .filter(event -> event.getPayload().contains(taskId.toString()))
                 .toList();
 
-        assertTrue(events.isEmpty());
+        assertEquals(1, events.size());
+        TaskCompletedEvent payload = jsonHelper.fromJson(events.getFirst().getPayload(), TaskCompletedEvent.class);
+        assertEquals(events.getFirst().getId(), payload.eventId());
+        assertEquals(taskId, payload.taskId());
+        assertEquals(assignee.getId(), payload.assigneeId());
+        assertNull(events.getFirst().getProcessedAt());
     }
 
     @Test
@@ -357,7 +366,7 @@ public class TaskServiceIntegrationTest {
     }
 
     @Test
-    void shouldNotifyAssigneeAsynchronouslyAfterCommit() throws Exception {
+    void shouldPublishCompletionThroughOutboxAndRetryAfterKafkaFailure() {
         CompletedTaskIds ids = transactionTemplate.execute(status -> {
             User owner = testUser("Complete Owner", "complete-owner@example.com");
             userRepository.save(owner);
@@ -374,35 +383,34 @@ public class TaskServiceIntegrationTest {
             return new CompletedTaskIds(task.getId(), assignee.getId());
         });
 
-        CompletableFuture<String> notification = new CompletableFuture<>();
-        doAnswer(invocation -> {
-            try {
-                Task task = invocation.getArgument(0);
-                User user = invocation.getArgument(1);
-                assertEquals(ids.taskId(), task.getId());
-                assertEquals("complete-assignee@example.com", user.getEmail());
-                assertEquals(TaskStatus.DONE, task.getStatus());
-                assertTrue(Thread.currentThread().getName().startsWith("notification-"));
-                notification.complete(MDC.get("requestId"));
-            } catch (Throwable error) {
-                notification.completeExceptionally(error);
-            }
-            return null;
-        }).when(notificationService).notifyTaskCompleted(any(Task.class), any(User.class));
+        taskService.complete(ids.taskId());
+        verify(notificationService, never()).notifyTaskCompleted(any(Task.class), any(User.class));
+        List<OutboxEvent> events = outboxEventRepository.findTaskCompletedEvents(ids.taskId().toString());
+        assertEquals(1, events.size());
+        assertNull(events.getFirst().getProcessedAt());
 
-        MDC.put("requestId", "completion-request");
-        try {
-            transactionTemplate.executeWithoutResult(status -> {
-                taskService.complete(ids.taskId());
-                verify(notificationService, never()).notifyTaskCompleted(any(Task.class), any(User.class));
-            });
-            assertEquals("completion-request", notification.get(5, TimeUnit.SECONDS));
-            taskService.complete(ids.taskId());
-            verify(notificationService, times(1)).notifyTaskCompleted(any(Task.class), any(User.class));
-        } finally {
-            MDC.remove("requestId");
-        }
-        assertTrue(outboxEventRepository.findTaskCompletedEvents(ids.taskId().toString()).isEmpty());
+        taskService.complete(ids.taskId());
+        assertEquals(1, outboxEventRepository.findTaskCompletedEvents(ids.taskId().toString()).size());
+        String taskKey = ids.taskId().toString();
+        TaskCompletedEvent payload = new TaskCompletedEvent(events.getFirst().getId(), ids.taskId(), ids.assigneeId());
+        org.mockito.Mockito.when(kafkaTemplate.send("task-events", taskKey, payload))
+                .thenReturn(java.util.concurrent.CompletableFuture.failedFuture(
+                        new RuntimeException("Kafka unavailable")));
+        assertThrows(IllegalStateException.class,
+                () -> outboxEventProcessor.process(events.getFirst().getId()));
+        assertNull(outboxEventRepository.findById(events.getFirst().getId()).orElseThrow().getProcessedAt());
+
+        var metadata = new org.apache.kafka.clients.producer.RecordMetadata(
+                new org.apache.kafka.common.TopicPartition("task-events", 0), 0L, 0, 0L, 0, 0);
+        var result = new org.springframework.kafka.support.SendResult<>(
+                new org.apache.kafka.clients.producer.ProducerRecord<>("task-events", taskKey, payload), metadata);
+        org.mockito.Mockito.when(kafkaTemplate.send("task-events", taskKey, payload))
+                .thenReturn(java.util.concurrent.CompletableFuture.completedFuture(result));
+        outboxEventProcessor.process(events.getFirst().getId());
+        outboxEventProcessor.process(events.getFirst().getId());
+        verify(kafkaTemplate, times(2)).send("task-events", taskKey, payload);
+        verify(notificationService, never()).notifyTaskCompleted(any(Task.class), any(User.class));
+        assertNotNull(outboxEventRepository.findById(events.getFirst().getId()).orElseThrow().getProcessedAt());
     }
 
     @Test
@@ -474,7 +482,7 @@ public class TaskServiceIntegrationTest {
                 task.complete();
                 outboxEventRepository.save(new OutboxEvent(
                         TASK_COMPLETED.name(),
-                        jsonHelper.toJson(new TaskCompletedEvent(task.getId(), ids.assigneeId()))
+                        jsonHelper.toJson(new TaskCompletedEvent(UUID.randomUUID(), task.getId(), ids.assigneeId()))
                 ));
                 taskRepository.flush();
             });
@@ -671,10 +679,10 @@ public class TaskServiceIntegrationTest {
     private record AssignmentIds(UUID taskId, UUID assigneeId) {
     }
 
-    private record TaskAssignedPayload(String taskId, String assigneeId) {
+    private record TaskAssignedPayload(String taskId, String assigneeId, java.time.Instant occurredAt) {
     }
 
-    private record TaskCompletedPayload(String taskId, String assigneeId) {
+    private record TaskCompletedPayload(String eventId, String taskId, String assigneeId) {
     }
 
     private record CompletedTaskIds(UUID taskId, UUID assigneeId) {

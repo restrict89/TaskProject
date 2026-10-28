@@ -1,4 +1,4 @@
-package org.example.outbox;
+package org.example.infrastructure.messaging.outbox;
 
 public enum OutboxEventType {
     TASK_ASSIGNED,

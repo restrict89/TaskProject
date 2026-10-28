@@ -98,6 +98,36 @@ public class TaskServiceOutboxRollbackTest {
         });
     }
 
+    @Test
+    void shouldRollbackCompletionWhenOutboxSaveFails() {
+        UUID taskId = transactionTemplate.execute(status -> {
+            User owner = userRepository.save(testUser("Owner", "completion-rollback@example.com"));
+            Project project = owner.createProject("Backend");
+            Task task = project.addTask("Complete task", "Check atomic outbox write");
+            task.assignTo(owner);
+            task.startProgress();
+            projectRepository.save(project);
+            return task.getId();
+        });
+
+        doThrow(new RuntimeException("Outbox save failed"))
+                .when(outboxEventRepository).save(any(OutboxEvent.class));
+
+        assertThrows(RuntimeException.class, () -> taskService.complete(taskId));
+
+        transactionTemplate.executeWithoutResult(status -> {
+            assertEquals(org.example.domain.TaskStatus.IN_PROGRESS,
+                    taskRepository.findById(taskId).orElseThrow().getStatus());
+            Number count = (Number) entityManager.createNativeQuery("""
+                    SELECT COUNT(*) FROM outbox_events
+                    WHERE event_type = 'TASK_COMPLETED' AND payload ->> 'taskId' = :taskId
+                    """)
+                    .setParameter("taskId", taskId.toString())
+                    .getSingleResult();
+            assertEquals(0L, count.longValue());
+        });
+    }
+
     private long countTaskAssignedOutboxEvents(UUID taskId) {
         Number result = (Number) entityManager.createNativeQuery("""
                         SELECT COUNT(*)
