@@ -1,11 +1,23 @@
 package org.example.infrastructure.messaging.kafka.consumer;
 
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.example.repository.UserRepository;
+import org.example.repository.ProjectRepository;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.example.testsupport.UserTestSupport;
+
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.example.application.event.TaskCompletedEvent;
 import org.example.domain.ProcessedEvent;
+import org.example.domain.Task;
+import org.example.domain.User;
+import org.example.notification.NotificationService;
 import org.example.repository.ProcessedEventRepository;
 import org.example.testsupport.TestRsaKeyConfig;
 import org.junit.jupiter.api.Test;
@@ -20,24 +32,29 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest
 @Import({TestRsaKeyConfig.class, TaskEventConsumerIT.TopicConfig.class})
 @Testcontainers
-@TestPropertySource({"classpath:event-test.properties", "classpath:kafka-test.properties"})
+@ActiveProfiles({"event-test", "kafka-test"})
 class TaskEventConsumerIT {
     @Container
     @ServiceConnection
@@ -57,10 +74,81 @@ class TaskEventConsumerIT {
     @Autowired
     private ProcessedEventRepository processedEventRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private ProjectRepository projectRepository;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private ConsumerFactory<String, TaskCompletedEvent> consumerFactory;
+
+    @MockitoBean
+    private NotificationService notificationService;
+
+    @Test
+    void shouldPublishEventToDltAfterRetries() throws Exception {
+        doThrow(new RuntimeException("Notification service unavailable"))
+                .when(notificationService)
+                .notifyTaskCompleted(any(Task.class), any(User.class));
+
+        TaskCompletedEvent event = createEvent(UUID.randomUUID());
+
+        SendResult<String, TaskCompletedEvent> sent = kafkaTemplate
+                .send("task-events", event.taskId().toString(), event)
+                .get(20, TimeUnit.SECONDS);
+
+        assertThat(sent.getRecordMetadata().topic()).isEqualTo("task-events");
+
+        Map<String, Object> props = new HashMap<>(
+                consumerFactory.getConfigurationProperties()
+        );
+
+        props.put(
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
+                "earliest"
+        );
+
+        ConsumerFactory<String, TaskCompletedEvent> dltConsumerFactory =
+                new DefaultKafkaConsumerFactory<>(props);
+
+        try (Consumer<String, TaskCompletedEvent> dltConsumer =
+                     dltConsumerFactory.createConsumer(
+                             "task-dlt-test-" + UUID.randomUUID(),
+                             "dlt-test"
+                     )) {
+
+            dltConsumer.subscribe(List.of("task-events.DLT"));
+
+            await().alias("DLT message with eventId " + event.eventId())
+                    .pollInSameThread()
+                    .atMost(Duration.ofSeconds(30))
+                    .until(() -> {
+                        var records = dltConsumer.poll(Duration.ofMillis(500));
+                        for (var record : records) {
+                            if (record.value() != null
+                                    && event.eventId().equals(record.value().eventId())) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    });
+
+            verify(notificationService, times(4))
+                    .notifyTaskCompleted(any(Task.class), any(User.class));
+        }
+
+        assertThat(processedEventRepository.existsById(event.eventId()))
+                .isFalse();
+    }
+
     @Test
     void shouldProcessDuplicateKafkaMessagesOnlyOnce() throws Exception {
         UUID eventId = UUID.fromString("661828b9-935c-436c-adf7-50703ce69992");
-        TaskCompletedEvent event = new TaskCompletedEvent(eventId, UUID.randomUUID(), UUID.randomUUID());
+        TaskCompletedEvent event = createEvent(eventId);
         assertThat(processedEventRepository.existsById(eventId)).isFalse();
 
         try (Admin admin = Admin.create(Map.of(
@@ -97,14 +185,23 @@ class TaskEventConsumerIT {
     @TestConfiguration(proxyBeanMethods = false)
     static class TopicConfig {
         @Bean
-        org.springframework.kafka.listener.CommonErrorHandler kafkaErrorHandler() {
-            // A listener failure must fail the test, rather than skip the record and commit it.
-            return new org.springframework.kafka.listener.CommonContainerStoppingErrorHandler();
-        }
-
-        @Bean
         NewTopic taskEventsTopic() {
             return new NewTopic("task-events", 1, (short) 1);
         }
     }
+
+    private TaskCompletedEvent createEvent(UUID eventId) {
+        return transactionTemplate.execute(status -> {
+            var assignee = userRepository.save(UserTestSupport.testUser(
+                    "Assignee", "handler-" + UUID.randomUUID() + "@example.com"));
+            var project = assignee.createProject("Event processing test");
+            var task = project.addTask("Complete task", "Verify notification deduplication");
+            task.assignTo(assignee);
+            task.startProgress();
+            task.complete();
+            projectRepository.save(project);
+            return new TaskCompletedEvent(eventId, task.getId(), assignee.getId());
+        });
+    }
+
 }

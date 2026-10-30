@@ -1,0 +1,51 @@
+spring:
+  kafka:
+    listener:
+      auto-startup: false
+  jpa:
+    hibernate:
+      ddl-auto: create
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: test-google-client
+            client-secret: test-google-secret
+            scope:
+              - openid
+              - profile
+              - email
+
+outbox:
+  scheduler:
+    enabled: false
+---
+spring:
+  config:
+    activate:
+      on-profile: event-test
+  jpa:
+    hibernate:
+      ddl-auto: validate
+---
+spring:
+  config:
+    activate:
+      on-profile: kafka-test
+  kafka:
+    listener:
+      auto-startup: true
+      ack-mode: record
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.value.default.type: org.example.application.event.TaskCompletedEvent
+        spring.json.trusted.packages: org.example.application.event
+        spring.json.use.type.headers: false
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
