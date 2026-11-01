@@ -92,4 +92,6 @@ public interface TaskRepository extends JpaRepository<Task, UUID>, JpaSpecificat
             @Param("email") String email,
             Pageable pageable
     );
+
+    long countByProjectId(UUID projectId);
 }

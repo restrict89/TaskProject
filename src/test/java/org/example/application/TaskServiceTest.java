@@ -9,6 +9,8 @@ import org.example.domain.TaskStatus;
 import org.example.domain.User;
 import org.example.dto.response.TaskResponse;
 import org.example.repository.OutboxEventRepository;
+import org.example.repository.ProjectRepository;
+import org.example.repository.IdempotencyRecordRepository;
 import org.example.repository.TaskRepository;
 import org.example.mapper.TaskMapper;
 import org.mapstruct.factory.Mappers;
@@ -23,6 +25,7 @@ import static org.example.testsupport.RepositoryTestSupport.userRepository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.mock;
 
 class TaskServiceTest {
     private static final TaskMapper TASK_MAPPER = Mappers.getMapper(TaskMapper.class);
@@ -110,6 +113,8 @@ class TaskServiceTest {
                 taskRepository(task),
                 userRepository(user),
                 outboxEventRepository(savedOutboxEvent),
+                mock(ProjectRepository.class),
+                mock(IdempotencyRecordRepository.class),
                 new JsonHelper(new ObjectMapper().findAndRegisterModules()),
                 TASK_MAPPER
         );
