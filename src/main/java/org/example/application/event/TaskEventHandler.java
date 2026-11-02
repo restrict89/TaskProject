@@ -6,7 +6,7 @@ import org.example.domain.Task;
 import org.example.domain.User;
 import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
-import org.example.notification.NotificationService;
+import org.example.infrastructure.messaging.notification.NotificationService;
 import org.example.repository.ProcessedEventRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;

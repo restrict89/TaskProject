@@ -1,4 +1,4 @@
-package org.example.notification;
+package org.example.infrastructure.messaging.notification;
 
 import org.example.domain.Task;
 import org.example.domain.User;

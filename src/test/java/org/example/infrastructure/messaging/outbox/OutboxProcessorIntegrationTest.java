@@ -7,7 +7,7 @@ import org.example.domain.OutboxEvent;
 import org.example.domain.Project;
 import org.example.domain.Task;
 import org.example.domain.User;
-import org.example.notification.NotificationService;
+import org.example.infrastructure.messaging.notification.NotificationService;
 import org.example.repository.OutboxEventRepository;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;

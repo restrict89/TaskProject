@@ -17,7 +17,7 @@ import org.example.application.event.TaskCompletedEvent;
 import org.example.domain.ProcessedEvent;
 import org.example.domain.Task;
 import org.example.domain.User;
-import org.example.notification.NotificationService;
+import org.example.infrastructure.messaging.notification.NotificationService;
 import org.example.repository.ProcessedEventRepository;
 import org.example.testsupport.TestRsaKeyConfig;
 import org.junit.jupiter.api.Test;

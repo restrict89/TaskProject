@@ -1,4 +1,4 @@
-package org.example.notification;
+package org.example.infrastructure.messaging.notification;
 
 import org.example.application.event.TaskAssignedEvent;
 import org.example.application.event.TaskCompletedEvent;

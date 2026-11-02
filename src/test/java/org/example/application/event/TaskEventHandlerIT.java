@@ -4,7 +4,7 @@ import org.example.repository.UserRepository;
 import org.example.repository.ProjectRepository;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.example.notification.NotificationService;
+import org.example.infrastructure.messaging.notification.NotificationService;
 import org.mockito.ArgumentCaptor;
 import org.example.domain.Task;
 import org.example.domain.User;

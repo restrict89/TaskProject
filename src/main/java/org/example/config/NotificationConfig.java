@@ -1,8 +1,8 @@
 package org.example.config;
 
-import org.example.notification.EmailNotificationService;
-import org.example.notification.NotificationService;
-import org.example.notification.TelegramNotificationService;
+import org.example.infrastructure.messaging.notification.EmailNotificationService;
+import org.example.infrastructure.messaging.notification.NotificationService;
+import org.example.infrastructure.messaging.notification.TelegramNotificationService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;

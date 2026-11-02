@@ -8,7 +8,7 @@ import org.example.exception.TaskNotFoundException;
 import org.example.exception.UserNotFoundException;
 import org.example.helper.JsonHelper;
 import org.example.infrastructure.messaging.kafka.producer.TaskEventProducer;
-import org.example.notification.NotificationService;
+import org.example.infrastructure.messaging.notification.NotificationService;
 import org.example.application.event.TaskAssignedEvent;
 import org.example.application.event.TaskCompletedEvent;
 import org.example.repository.OutboxEventRepository;

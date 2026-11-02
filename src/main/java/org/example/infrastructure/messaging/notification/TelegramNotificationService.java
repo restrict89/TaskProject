@@ -1,4 +1,4 @@
-package org.example.notification;
+package org.example.infrastructure.messaging.notification;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
