@@ -22,6 +22,14 @@ spring:
               - openid
               - profile
               - email
+  cache:
+    type: redis
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+      connect-timeout: 1s
   kafka:
     bootstrap-servers: localhost:9092
     producer:

@@ -46,6 +46,10 @@ public class Project {
         return name;
     }
 
+    public void rename(String name) {
+        this.name = requireText(name, "name");
+    }
+
     public User getOwner() {
         return owner;
     }

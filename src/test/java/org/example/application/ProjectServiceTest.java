@@ -11,6 +11,11 @@ import org.example.domain.User;
 import org.example.dto.request.CreateTaskRequest;
 import org.example.dto.response.TaskResponse;
 import org.example.mapper.TaskMapper;
+import org.redisson.api.RedissonClient;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.example.mapper.ProjectMapper;
+import org.example.mapper.ProjectMapperImpl;
 import org.example.repository.ProjectRepository;
 import org.example.repository.TaskRepository;
 import org.example.repository.UserRepository;
@@ -33,9 +38,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 class ProjectServiceTest {
     private static final TaskMapper TASK_MAPPER = Mappers.getMapper(TaskMapper.class);
+    private static final ProjectMapper PROJECT_MAPPER = new ProjectMapperImpl(TASK_MAPPER);
 
     @Test
     void createProjectCreatesProjectForOwnerAndSavesIt() {
@@ -45,7 +52,8 @@ class ProjectServiceTest {
                 projectRepository(savedProject),
                 userRepository(owner),
                 unusedTaskRepository(),
-                TASK_MAPPER
+                TASK_MAPPER, PROJECT_MAPPER,
+                mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
         );
 
         UUID projectId = projectService.createProject(owner.getId(), "Task tracker");
@@ -65,7 +73,8 @@ class ProjectServiceTest {
                 projectRepository(project, savedProject),
                 userRepository(owner),
                 unusedTaskRepository(),
-                TASK_MAPPER
+                TASK_MAPPER, PROJECT_MAPPER,
+                mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
         );
 
         UUID taskId = projectService.addTask(
@@ -93,7 +102,8 @@ class ProjectServiceTest {
                 projectRepository(project, savedProject),
                 userRepository(owner),
                 unusedTaskRepository(),
-                TASK_MAPPER
+                TASK_MAPPER, PROJECT_MAPPER,
+                mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
         );
 
         TaskResponse response = projectService.createTask(
@@ -130,7 +140,8 @@ class ProjectServiceTest {
                 projectRepository(project, savedProject),
                 userRepository(owner),
                 taskRepository(List.of(firstTask, secondTask)),
-                TASK_MAPPER
+                TASK_MAPPER, PROJECT_MAPPER,
+                mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
         );
 
         List<TaskResponse> responses = projectService.getProjectTasks(project.getId());
@@ -158,7 +169,8 @@ class ProjectServiceTest {
                 projectRepository(project, savedProject),
                 userRepository(owner),
                 taskRepository(List.of()),
-                TASK_MAPPER
+                TASK_MAPPER, PROJECT_MAPPER,
+                mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
         );
 
         List<TaskResponse> responses = projectService.getProjectTasks(project.getId());
@@ -176,7 +188,8 @@ class ProjectServiceTest {
                 projectRepository(project, savedProject),
                 userRepository(owner),
                 taskRepository(task),
-                TASK_MAPPER
+                TASK_MAPPER, PROJECT_MAPPER,
+                mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
         );
 
         projectService.removeTask(project.getId(), task.getId());
@@ -203,7 +216,8 @@ class ProjectServiceTest {
                         new JpaRepositoryFactory(entityManager).getRepository(ProjectRepository.class),
                         new JpaRepositoryFactory(entityManager).getRepository(UserRepository.class),
                         new JpaRepositoryFactory(entityManager).getRepository(TaskRepository.class),
-                        TASK_MAPPER
+                        TASK_MAPPER, PROJECT_MAPPER,
+                        mock(RedissonClient.class), new ConcurrentMapCacheManager("projects"), mock(TransactionTemplate.class)
                 );
 
                 projectService.removeTask(project.getId(), removedTask.getId());
