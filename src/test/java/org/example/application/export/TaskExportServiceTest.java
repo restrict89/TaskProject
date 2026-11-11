@@ -57,7 +57,7 @@ class TaskExportServiceTest {
 
         assertThatThrownBy(() -> new TaskExportService(List.of(first, second)))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageStartingWith("Duplicate export strategy:");
+                .hasMessage("Duplicate export strategy");
     }
 
     private static TaskExportStrategy strategy(ExportFormat format) {
