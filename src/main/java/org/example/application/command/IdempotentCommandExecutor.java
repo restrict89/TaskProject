@@ -1,9 +1,11 @@
 package org.example.application.command;
 
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Service;
 
 import java.util.Objects;
 
+@Service
 public class IdempotentCommandExecutor {
     private final ProcessedCommandRepository repository;
 

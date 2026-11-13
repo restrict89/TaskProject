@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -32,19 +33,28 @@ import static org.awaitility.Awaitility.await;
 @SpringBootTest
 @Testcontainers
 @ActiveProfiles("event-test")
-@Import({TestRsaKeyConfig.class, IdempotentCommandExecutor.class})
+@Import(TestRsaKeyConfig.class)
 class IdempotentCommandExecutorIT {
     @Container
     @ServiceConnection
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
 
     @Autowired private IdempotentCommandExecutor commandExecutor;
+    @Autowired private CommandHandlerRegistry registry;
     @Autowired private TaskService taskService;
     @Autowired private UserRepository userRepository;
     @Autowired private ProjectRepository projectRepository;
     @Autowired private TaskRepository taskRepository;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void shouldRegisterBothCommandHandlers() {
+        assertThat(registry.getHandler(AssignTaskCommand.class))
+                .isInstanceOf(AssignTaskCommandHandler.class);
+        assertThat(registry.getHandler(CompleteTaskCommand.class))
+                .isInstanceOf(CompleteTaskCommandHandler.class);
+    }
 
     @Test
     void shouldExecuteHandlerOnlyOnceForConcurrentCommands() throws Exception {
@@ -56,18 +66,18 @@ class IdempotentCommandExecutorIT {
         var threads = Executors.newFixedThreadPool(2);
 
         try {
-            var first = threads.submit(() -> commandExecutor.execute(command, current -> {
+            var first = threads.submit(() -> commandExecutor.execute(command, handlerFor(current -> {
                 calls.incrementAndGet();
                 registered.countDown();
                 awaitRelease(releaseFirst);
                 handler.handle(current);
-            }));
+            })));
             assertThat(registered.await(10, TimeUnit.SECONDS)).isTrue();
 
-            var second = threads.submit(() -> commandExecutor.execute(command, current -> {
+            var second = threads.submit(() -> commandExecutor.execute(command, handlerFor(current -> {
                 calls.incrementAndGet();
                 handler.handle(current);
-            }));
+            })));
 
             // Observe the actual PostgreSQL conflict while the first transaction is open.
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
@@ -97,11 +107,11 @@ class IdempotentCommandExecutorIT {
         AssignTaskCommand command = createCommand();
         var handler = new AssignTaskCommandHandler(taskService);
 
-        assertThatThrownBy(() -> commandExecutor.execute(command, current -> {
+        assertThatThrownBy(() -> commandExecutor.execute(command, handlerFor(current -> {
             handler.handle(current);
             taskRepository.flush();
             throw new IllegalStateException("Failure after assignment");
-        })).isInstanceOf(IllegalStateException.class)
+        }))).isInstanceOf(IllegalStateException.class)
                 .hasMessage("Failure after assignment");
 
         assertThat(registrations(command)).isZero();
@@ -113,6 +123,20 @@ class IdempotentCommandExecutorIT {
 
         assertThat(registrations(command)).isEqualTo(1L);
         assertAssignedOnce(command);
+    }
+
+    private static CommandHandler<AssignTaskCommand> handlerFor(Consumer<AssignTaskCommand> action) {
+        return new CommandHandler<>() {
+            @Override
+            public Class<AssignTaskCommand> commandType() {
+                return AssignTaskCommand.class;
+            }
+
+            @Override
+            public void handle(AssignTaskCommand command) {
+                action.accept(command);
+            }
+        };
     }
 
     private AssignTaskCommand createCommand() {
