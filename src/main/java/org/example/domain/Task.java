@@ -1,7 +1,8 @@
 package org.example.domain;
 
 import jakarta.persistence.*;
-import org.example.exception.InvalidTaskStateException;
+import org.example.domain.state.TaskState;
+import org.example.domain.state.TaskStateResolver;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -9,6 +10,9 @@ import java.util.UUID;
 @Entity
 @Table(name = "tasks")
 public class Task {
+    private static final TaskStateResolver STATE_RESOLVER =
+            new TaskStateResolver();
+
     @Id
     private UUID id;
 
@@ -72,32 +76,36 @@ public class Task {
         return assignee;
     }
 
+    public void assignTo(User assignee) {
+        this.assignee = Objects.requireNonNull(assignee, "assignee");
+    }
+
     public void startProgress() {
-        changeStatus(TaskStatus.IN_PROGRESS);
+        this.status = getTaskState().start();
+    }
+
+    public void pause() {
+        this.status = getTaskState().pause();
+    }
+
+    public void resume() {
+        this.status = getTaskState().resume();
     }
 
     public void complete() {
-        changeStatus(TaskStatus.DONE);
+        this.status = getTaskState().complete();
     }
 
-    private void changeStatus(TaskStatus nextStatus) {
-        TaskStatus requiredStatus = Objects.requireNonNull(nextStatus, "nextStatus");
-        if (status == requiredStatus) {
-            return;
-        }
-        if (status == TaskStatus.TODO && requiredStatus == TaskStatus.IN_PROGRESS) {
-            status = requiredStatus;
-            return;
-        }
-        if (status == TaskStatus.IN_PROGRESS && requiredStatus == TaskStatus.DONE) {
-            status = requiredStatus;
-            return;
-        }
-        throw new InvalidTaskStateException("Cannot change task status from " + status + " to " + requiredStatus);
+    public void cancel() {
+        this.status = getTaskState().cancel();
     }
 
-    public void assignTo(User assignee) {
-        this.assignee = Objects.requireNonNull(assignee, "assignee");
+    public void reopen() {
+        this.status = getTaskState().reopen();
+    }
+
+    private TaskState getTaskState() {
+        return STATE_RESOLVER.resolve(status);
     }
 
     private static String requireText(String value, String fieldName) {
